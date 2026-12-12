@@ -33,6 +33,9 @@ and reserves no space: opening it never moves or resizes them.
 - **Recent view.** Everything opened in any app, plus what changed under your
   home folder in the last week, newest first.
 - **Tabs.** Several folders open at once, each with its own cursor.
+- **Remembers your place.** The folder and the tabs you had open come back
+  after you close the panel and after a shell restart. The session is
+  `~/.local/share/omaexplorer/session.json`.
 - **Find.** Filter the folder by name, or search its content with `rg`.
 - **File actions.** New folder, rename, copy, cut, paste, trash, and open with
   a chosen app.
@@ -86,6 +89,11 @@ To open straight on Recent:
 ```bash
 omarchy-shell shell toggle wbrisenold.omaexplorer '{"mode":"recent"}'
 ```
+
+**It opens where you left it.** The folder and tabs from your last close come
+back, even after a shell restart. A folder that was deleted in the meantime
+falls back to your home folder, and a path you pass on the command line still
+wins.
 
 **Move around.** Click the panel once so it takes the keyboard. Use `j`/`k` or
 the arrow keys, `Enter` to open a folder or a file, and `Backspace` to go up a

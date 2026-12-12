@@ -69,6 +69,7 @@ Item {
     cursor = 0
     query = ""
     setTab(path)
+    saveSession()
     refresh()
   }
 
@@ -93,6 +94,7 @@ Item {
     tabIndex = index
     cursor = tabs[index].cursor || 0
     query = tabs[index].query || ""
+    saveSession()
     refresh()
   }
 
@@ -106,6 +108,7 @@ Item {
     tabIndex = next.length - 1
     cursor = 0
     query = ""
+    saveSession()
     refresh()
   }
 
@@ -118,6 +121,7 @@ Item {
     tabIndex = Math.max(0, Math.min(tabIndex, next.length - 1))
     cursor = 0
     query = ""
+    saveSession()
     if (next.length > 0) refresh()
   }
 
@@ -598,6 +602,61 @@ Item {
   property var mountPlaces: []
   property string pinsFile: ""
 
+  // The last folder and tabs, so a shell restart does not send the user back
+  // to the home folder.
+  property string sessionFile: ""
+
+  function saveSession() {
+    if (!sessionFile || tabs.length === 0) return
+    var paths = []
+    for (var i = 0; i < tabs.length; i++) paths.push(tabs[i].path)
+    var dir = sessionFile.substring(0, sessionFile.lastIndexOf("/"))
+    sessionWrite.command = ["sh", "-c", "mkdir -p \"$1\" && printf '%s' \"$2\" > \"$1/session.json\"", "sh", dir,
+      JSON.stringify({ tabs: paths, index: tabIndex })]
+    sessionWrite.running = true
+  }
+
+  // A missing, empty or broken file opens home. A folder that was deleted in
+  // the meantime falls back to home too, instead of an empty listing.
+  function applySession(text) {
+    var restored = false
+    try {
+      var saved = JSON.parse(text || "{}")
+      if (saved && saved.tabs && saved.tabs.length) {
+        var list = []
+        for (var i = 0; i < saved.tabs.length; i++) {
+          var path = String(saved.tabs[i] || "")
+          if (path) list.push({ path: path, title: Browse.base(path), cursor: 0, query: "" })
+        }
+        if (list.length > 0) {
+          tabs = list
+          tabIndex = Math.min(Math.max(0, parseInt(saved.index, 10) || 0), list.length - 1)
+          restored = true
+        }
+      }
+    } catch (e) { restored = false }
+    if (!restored || pendingPath !== "") {
+      openAt(pendingPath || home)
+      pendingPath = ""
+      if (pendingMode === "recent") enterRecent()
+      pendingMode = ""
+      return
+    }
+    sessionCheck.command = ["sh", "-c", "test -d \"$1\"", "sh", currentPath]
+    sessionCheck.running = true
+  }
+
+  function afterSessionCheck(code) {
+    if (code !== 0) {
+      tabs = []
+      tabIndex = 0
+    }
+    openAt(pendingPath || (tabs.length > 0 ? currentPath : home))
+    pendingPath = ""
+    if (pendingMode === "recent") enterRecent()
+    pendingMode = ""
+  }
+
   function pinPlaces() {
     var out = []
     for (var i = 0; i < pins.length; i++) {
@@ -821,6 +880,7 @@ Item {
 
   function close() {
     opened = false
+    saveSession()
     openWith = []
     if (inputMode !== "none") endInput()
   }
@@ -842,10 +902,9 @@ Item {
         root.pinsFile = root.home + "/.local/share/omaexplorer/pins.json"
         pinsLoad.command = ["cat", root.pinsFile]
         pinsLoad.running = true
-        root.openAt(root.pendingPath || root.home)
-        root.pendingPath = ""
-        if (root.pendingMode === "recent") root.enterRecent()
-        root.pendingMode = ""
+        root.sessionFile = root.home + "/.local/share/omaexplorer/session.json"
+        sessionLoad.command = ["cat", root.sessionFile]
+        sessionLoad.running = true
         placesProc.running = true
       }
     }
@@ -895,6 +954,25 @@ Item {
 
   Process {
     id: pinsWrite
+    command: ["true"]
+  }
+
+  Process {
+    id: sessionLoad
+    command: ["true"]
+    stdout: StdioCollector {
+      onStreamFinished: root.applySession(this.text)
+    }
+  }
+
+  Process {
+    id: sessionCheck
+    command: ["true"]
+    onExited: function (code) { root.afterSessionCheck(code) }
+  }
+
+  Process {
+    id: sessionWrite
     command: ["true"]
   }
 
