@@ -1,0 +1,51 @@
+# Build artifacts
+target/
+dist/
+build/
+out/
+*.o
+*.a
+*.so
+*.dylib
+*.exe
+
+# Dependencies and caches
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.cache/
+.sccache/
+.ccache/
+
+# Local configuration
+.env
+.env.local
+config/project.env
+.DS_Store
+
+# Local agent state
+.scratch/
+ralph.log
+
+# Local task checkpoint (scripts/checkpoint.sh)
+docs/automation/state.md
+docs/automation/grill-summary.md
+
+# Local eval output
+evals/results/
+
+# Local tmux eval logs
+debug/
+
+# Skill hook runtime state and local configuration
+.claude/hooks/node_modules/
+.claude/hooks/state/
+.claude/hooks/data/
+.claude/hooks/*.log
+.claude/hooks/.env
+.claude/settings.local.json
+.claude/tsc-cache/
+.codex/hooks/state/
+tools/last30days/.cache/

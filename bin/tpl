@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# The one command interface. Project commands come from config/project.env.
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$root"
+
+config="$root/config/project.env"
+if [ -f "$config" ]; then
+  # shellcheck disable=SC1090
+  . "$config"
+fi
+
+say() { printf '%s\n' "$*"; }
+run() {
+  local label=$1 command=${2:-}
+  if [ -z "$command" ]; then
+    say "$label: not configured (copy config/project.env.example to config/project.env)"
+    return 0
+  fi
+  say "==> $label: $command"
+  # shellcheck disable=SC2086
+  bash -c "$command"
+}
+
+usage() {
+  cat <<'TXT'
+The one command interface. Project commands come from config/project.env.
+
+  bootstrap      install or verify prerequisites, including RTK
+  build          warm build
+  build-clean    clean build, only when asked
+  build-release  release build
+  run            launch the application
+  open           warm build, then launch
+  test           run tests
+  lint           run linters
+  format         format sources
+  typecheck      static type checks
+  check          full quality gate
+  role           list, show or check model-neutral roles
+  capabilities   report harness capability level and tools
+  context        report, configure or remove the Freebuff Context Mode entries
+    skill-hooks  merge the skill activation hooks into a harness
+  session-hook install or remove the opt-in session-start hook
+  harness      detect the harness and propose hooks; install only with --yes
+
+  core           remove the extra layers from a derived project
+  blank          remove template credits and empty the README
+  agency         find or install agency-agents as Freebuff skills
+  concern        record a concern and print the one Grill → Spec → Tickets → Implement → Retro flow
+  hooks          install the local pre-push guard
+  ralph          run the bounded ticket queue; --all drains every ready ticket
+  eval           run an agent eval scenario
+  clean          remove build artefacts only
+  status         repository and environment status
+  doctor         environment audit
+TXT
+}
+
+command=${1:-help}
+shift || true
+case "$command" in
+  bootstrap)
+    rtk_state=missing
+    try_rtk() {
+      [ -x "$root/scripts/rtk.sh" ] || return 0
+      if "$root/scripts/rtk.sh" ensure; then
+        rtk_state=ready
+      else
+        code=$?
+        if [ "$code" -eq 3 ]; then
+          rtk_state=refused
+          say "rtk on PATH is not rtk-ai/rtk; left untouched"
+        fi
+      fi
+    }
+    try_rtk
+    status=0
+    run bootstrap "${BOOTSTRAP_CMD:-}" || status=$?
+    [ "$rtk_state" = ready ] || try_rtk
+    if [ "$rtk_state" = ready ]; then
+      say "rtk ready"
+      if "$root/scripts/rtk.sh" hook; then
+        say "rtk hook installed"
+      else
+        say "rtk hook not installed; run scripts/rtk.sh hook <harness>"
+      fi
+    else
+      say "rtk unavailable; run scripts/rtk.sh ensure later"
+    fi
+    if [ -x "$root/scripts/install-hooks.sh" ] && [ -x "$root/.githooks/pre-push" ]; then
+      if "$root/scripts/install-hooks.sh" >/dev/null 2>&1; then
+        say "push guard installed"
+      else
+        say "push guard not installed; run ./bin/tpl hooks"
+      fi
+    fi
+    exit "$status"
+    ;;
+  build)     run build "${BUILD_CMD:-}" ;;
+  build-clean) run "build-clean" "${BUILD_CLEAN_CMD:-}" ;;
+  build-release) run "build-release" "${BUILD_RELEASE_CMD:-}" ;;
+  run|open)
+    if [ "$command" = open ]; then
+      if [ -n "${BUILD_CMD:-}" ]; then run build "$BUILD_CMD"; fi
+    fi
+    exec "$root/scripts/launch.sh" ;;
+  test)      run test "${TEST_CMD:-}" ;;
+  lint)      run lint "${LINT_CMD:-}" ;;
+  format)    run format "${FORMAT_CMD:-}" ;;
+  typecheck) run typecheck "${TYPECHECK_CMD:-}" ;;
+  check)
+    run lint "${LINT_CMD:-}"
+    run typecheck "${TYPECHECK_CMD:-}"
+    run test "${TEST_CMD:-}"
+    exec "$root/scripts/validate.sh" ;;
+  role)
+    [ -x "$root/scripts/agent-role.sh" ] || { say "role: not installed in the core profile"; exit 2; }
+    exec "$root/scripts/agent-role.sh" "$@" ;;
+  capabilities) exec "$root/scripts/agent-capabilities.sh" "$@" ;;
+  context)
+    [ -x "$root/scripts/context-mode.sh" ] || { say "context: not installed in the core profile"; exit 2; }
+    exec "$root/scripts/context-mode.sh" "$@" ;;
+  skill-hooks)
+    [ -x "$root/scripts/skill-hooks.sh" ] || { say "skill-hooks: not installed"; exit 2; }
+    exec "$root/scripts/skill-hooks.sh" "$@" ;;
+  session-hook) exec "$root/scripts/session-hook.sh" "$@" ;;
+  harness)      exec "$root/scripts/harness.sh" "$@" ;;
+  core)         exec "$root/scripts/core-profile.sh" "$@" ;;
+  blank)        exec "$root/scripts/blank-template.sh" "$@" ;;
+  agency)       exec "$root/scripts/agency-agents.py" "$@" ;;
+  concern)      exec "$root/scripts/pilot.sh" concern "$@" ;;
+  hooks)        exec "$root/scripts/install-hooks.sh" ;;
+  ralph)        exec "$root/scripts/ralph.sh" "$@" ;;
+  eval)
+    [ -x "$root/scripts/agent-eval.sh" ] || { say "eval: not installed in the core profile"; exit 2; }
+    exec "$root/scripts/agent-eval.sh" "$@" ;;
+  clean)     exec "$root/scripts/cleanup.sh" --clean-artifacts ;;
+  status)    exec "$root/scripts/status.sh" ;;
+  doctor)    exec "$root/scripts/doctor.sh" ;;
+  help|-h|--help) usage ;;
+  *) say "unknown command: $command"; usage; exit 2 ;;
+esac
