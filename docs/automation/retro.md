@@ -1,7 +1,7 @@
-Went well: the screenshot at the panel size showed the whole tab strip, the active tab and the terminal filling the body, and the same run showed the folder view keep its places, list and preview. The split-space bug was visible in one screenshot and its cause was one line: the terminal pane was a sibling of the body row, so the column layout gave half the space to an empty body.
+Went well: the key-leak cause was clear from the code, and the handler test showed Return is accepted while the tab stays. The trash and copy fix is one call to `rowPath` in each place, and the audit found it before a user lost a file.
 
-Went badly: two screenshots were taken while the panel was closed, because `shell toggle` flips the state and I did not read it first. I also built the terminal as a section before asking what "tab" meant.
+Went badly: I shipped a three-line bug fix with a blanket key guard that killed every shortcut in the terminal tab, and I did not type a real command to catch the original leak before shipping.
 
-Cause: no state check before the capture, and no agreed surface for the feature.
+Cause: no end-to-end typing test, and the guard was written as a catch-all instead of the one key that leaked.
 
-Conversion: a check before every screenshot: read `shell call ... state` and only toggle when it is closed, which the `close_if_open` helper now does. The surface question is a doc rule in the ticket: a ticket that changes where the user sees a feature names the surface. Tab overflow is ticket 09.
+Conversion: a check in the harness for every key the card handles while the terminal is open: Return, a letter, Ctrl+W and Esc, each asserting the terminal state after it. This is recorded in ticket 10's acceptance list, and the doc rule stands: one guard per key that leaks, never a blanket accept.

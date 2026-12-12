@@ -1,4 +1,3 @@
-Explorer.qml:1446 medium: the tab strip does not scroll or shrink past its minimum, so many folder tabs push the Terminal tab and the plus button out of the panel; ticket 09 records the fix.
-Explorer.qml:104 low: openTab does not check for a folder that is already open, so the plus button can add a second tab on the same folder.
-Explorer.qml:119 low: the last tab cannot be closed, and the close button only shows on the active tab or on hover, so a single-tab panel looks like it has no close action.
-Explorer.qml:1937 low: the terminal keeps its folder from the first open, so switching folder tabs and coming back attaches a shell that is still in the old folder.
+Explorer.qml:971 low: the terminal guard now only claims Esc, Ctrl+C, Ctrl+Q and Return, so other shortcuts still reach the hidden list while the shell is open; that is deliberate and matches the ticket.
+Explorer.qml:410 low: copy and cut from Recent now carry the row's full path, but the paste target is still the browsed folder, so a cut from Recent pastes into a different folder than the one on screen.
+Explorer.qml:133 low: closeTab now refuses the last tab, but nothing tells the user why Ctrl+W did nothing.
