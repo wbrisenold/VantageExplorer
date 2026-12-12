@@ -448,6 +448,7 @@ Item {
       items.push({ cmd: ["mv", "--", paths[i], Browse.join(dir, Browse.base(paths[i]))], label: "Move " + Browse.base(paths[i]) })
     }
     runQueue(items, "Moved")
+    journalPush({ kind: "move", pairs: pairs, label: "move " + pairs.length + " items" })
     clearPicks()
   }
 
@@ -482,6 +483,7 @@ Item {
     pendingMoveLabel = ""
     if (code === 0) { status = Browse.base(to) + " already exists there"; return }
     runQueue([{ cmd: ["mv", "--", from, to], label: label }], "Moved")
+    journalPush({ kind: "move", pairs: [[from, to]], label: "move " + Browse.base(from) })
   }
 
   // ---- preview -----------------------------------------------------------
@@ -635,6 +637,7 @@ Item {
     var from = rowPath(entry)
     var to = Browse.join(Browse.parent(from), name)
     runQueue([{ cmd: ["mv", "--", from, to], label: "Rename" }], "Renamed to " + name)
+    journalPush({ kind: "move", pairs: [[from, to]], label: "rename " + name })
     endInput()
   }
 
@@ -676,18 +679,24 @@ Item {
 
   function startPaste() {
     var items = []
+    var made = []
+    var moved = []
     var overwrite = pendingTargets.length > 0
     for (var i = 0; i < pasteItems.length; i++) {
       var src = pasteItems[i]
       var dst = overwrite ? pendingTargets[i] : Browse.join(currentPath, Browse.base(src))
       var cp = overwrite ? ["cp", "-a", "-f", "--", src, dst] : ["cp", "-a", "--", src, dst]
       items.push({ cmd: cp, label: (pasteCut ? "Move " : "Copy ") + Browse.base(src) })
+      if (pasteCut) moved.push([src, dst])
+      else made.push(dst)
       if (pasteCut) {
         // Move is copy first, then remove the source only after the copy exits 0.
         items.push({ cmd: ["rm", "-rf", "--", src], label: "Remove " + Browse.base(src) })
       }
     }
     pendingTargets = []
+    if (pasteCut) journalPush({ kind: "move", pairs: moved, label: "cut " + moved.length + (moved.length === 1 ? " item" : " items") })
+    else if (!overwrite) journalPush({ kind: "remove", paths: made, label: "paste " + made.length + (made.length === 1 ? " item" : " items") })
     runQueue(items, pasteCut ? "Moved" : "Copied")
     if (pasteCut) { pasteItems = []; pasteCut = false }
     endInput()
@@ -701,7 +710,79 @@ Item {
       items.push({ cmd: ["gio", "trash", "--", paths[i]], label: "Trash " + Browse.base(paths[i]) })
     }
     runQueue(items, "Moved to trash")
+    journalPush({ kind: "trash", paths: paths, label: "trash " + (paths.length === 1 ? Browse.base(paths[0]) : paths.length + " items") })
     clearPicks()
+  }
+
+  // ---- undo --------------------------------------------------------------
+  // The panel keeps a small journal of the last file actions while it is
+  // loaded. One Ctrl+Z steps back through it, newest first.
+
+  property var journal: []
+  property int journalMax: 20
+  property string doneText: ""
+  property var undoQueue: []
+  property var undoEntry: null
+
+  function journalPush(entry) {
+    var next = journal.slice()
+    next.push(entry)
+    if (next.length > journalMax) next = next.slice(next.length - journalMax)
+    journal = next
+  }
+
+  function journalHint() {
+    if (journal.length === 0) return ""
+    return "^z undo " + journal[journal.length - 1].label
+  }
+
+  function undoLast() {
+    if (terminalMode || inputMode !== "none") return
+    if (journal.length === 0) { status = "Nothing to undo"; return }
+    var e = journal[journal.length - 1]
+    var items = []
+    var checks = []
+    if (e.kind === "trash") {
+      for (var i = 0; i < e.paths.length; i++) {
+        items.push({ cmd: ["python3", pluginDir + "/model/trash.py", "restore", e.paths[i]], label: "Restore " + Browse.base(e.paths[i]) })
+      }
+    } else if (e.kind === "move") {
+      for (var j = 0; j < e.pairs.length; j++) {
+        items.push({ cmd: ["mv", "--", e.pairs[j][1], e.pairs[j][0]], label: "Move back " + Browse.base(e.pairs[j][0]) })
+        checks.push(e.pairs[j][0])
+      }
+    } else if (e.kind === "remove") {
+      for (var k = 0; k < e.paths.length; k++) {
+        items.push({ cmd: ["rm", "-rf", "--", e.paths[k]], label: "Remove " + Browse.base(e.paths[k]) })
+      }
+    }
+    if (items.length === 0) { status = "Nothing to undo"; return }
+    undoEntry = e
+    undoQueue = items
+    if (checks.length === 0) { startUndo(); return }
+    undoCheckProc.command = ["sh", "-c", "for p in \"$@\"; do [ -e \"$p\" ] && exit 1; done; exit 0", "sh"].concat(checks)
+    undoCheckProc.running = true
+  }
+
+  function applyUndoCheck(code) {
+    if (code !== 0) {
+      undoEntry = null
+      undoQueue = []
+      status = "Undo stopped: a name is back already"
+      return
+    }
+    startUndo()
+  }
+
+  function startUndo() {
+    var e = undoEntry
+    var items = undoQueue
+    undoEntry = null
+    undoQueue = []
+    if (!e) return
+    doneText = "Undid " + e.label
+    journal = journal.slice(0, journal.length - 1)
+    runQueue(items, "Undo")
   }
 
   function runQueue(items, label) {
@@ -715,7 +796,8 @@ Item {
   function stepQueue() {
     if (queue.length === 0) {
       busy = false
-      var done = queueLabel + " done"
+      var done = doneText !== "" ? doneText : queueLabel + " done"
+      doneText = ""
       queueLabel = ""
       refresh()
       status = done
@@ -1365,6 +1447,7 @@ Item {
         return
       }
     }
+    if (!terminalMode && ctrl && key === Qt.Key_Z) { undoLast(); event.accepted = true; return }
     if (!terminalMode && ctrl && key === Qt.Key_L) { startPathEdit(); event.accepted = true; return }
     if (!terminalMode && alt && key === Qt.Key_Left) { back(); event.accepted = true; return }
     if (!terminalMode && alt && key === Qt.Key_Right) { forward(); event.accepted = true; return }
@@ -1728,6 +1811,12 @@ Item {
       if (code !== 0 && code !== 1) root.status = "rg failed (exit " + code + ")"
       if (code === 127) root.status = "ripgrep is not installed"
     }
+  }
+
+  Process {
+    id: undoCheckProc
+    command: ["true"]
+    onExited: function (code) { root.applyUndoCheck(code) }
   }
 
   Process {
@@ -2539,9 +2628,10 @@ Item {
           Layout.fillWidth: true
           text: root.dragging
             ? (root.dropHint !== "" ? root.dropHint : "drop on a folder or a place")
-            : root.status !== "" ? root.status
+            : root.status !== "" ? root.status + (root.journalHint() !== "" ? " · " + root.journalHint() : "")
             : root.cappedFrom > root.listRows.length ? "showing " + root.listRows.length + " of " + root.cappedFrom + " · type / to narrow"
             : root.terminalMode ? "enter runs · up/down history · ^c stops · esc back to files"
+            : root.journalHint() !== "" ? root.journalHint()
             : "j/k move · space pick · shift+↑↓ · ^l path · ⌥←→ history · del trash · ^⌥a agent"
           elide: Text.ElideRight
           color: root.dragging || root.status !== "" ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.4)

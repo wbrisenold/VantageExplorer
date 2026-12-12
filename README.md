@@ -31,6 +31,11 @@ and reserves no space: opening it never moves or resizes them.
   Return goes there. A typo leaves you where you were and says why.
   `Alt+Left` and `Alt+Right` step back and forward through the folders you
   visited; each tab keeps its own trail.
+- **Undo the last file action.** `Ctrl+Z` puts back a file you trashed, moved,
+  renamed or pasted. The panel keeps the last 20 actions in memory while it is
+  loaded, and the status line says what will come back: `Moved done · ^z undo
+  move a.txt`. An undo never overwrites: if the old name is taken again it
+  stops and says so.
 - **Pick several rows.** `Space` picks the row under the cursor and `Shift+↑`
   or `Shift+↓` widens the range. The header shows how many are picked, and
   copy, cut, trash and drag then act on all of them. `Esc` clears the picks.
@@ -197,6 +202,7 @@ and each row shows the path from where you are.
 | `Ctrl+Alt+A` | Start an agent in this folder in a terminal window |
 | `Space` / `Shift+↑` `Shift+↓` | Pick a row / extend the picked range |
 | `Ctrl+L` / `Alt+Left` `Alt+Right` | Type a path / back and forward |
+| `Ctrl+Z` | Undo the last trash, move, rename or paste |
 | Drag a row | Move the file into the folder or place under the pointer |
 | `.` | Show hidden files |
 | `s` | Cycle the sort: name, size, time |

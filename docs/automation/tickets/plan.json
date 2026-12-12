@@ -107,6 +107,17 @@
       ],
       "file": "docs/automation/tickets/15-path-bar-and-history.md",
       "issue": ""
+    },
+    {
+      "id": "16",
+      "title": "Undo the last file action",
+      "what": "An in-memory journal of the last 20 trash, move, rename and paste actions, undone with Ctrl+Z, with the hint in the status line and a no-overwrite check before each undo.",
+      "acceptance": "- Trash undo restores the file.\n- Move and rename undo to the old name.\n- Copy paste undo removes the copies.\n- The status line names what will come back.\n- `./bin/tpl check` passes.",
+      "blocked_by": [
+        "15"
+      ],
+      "file": "docs/automation/tickets/16-undo.md",
+      "issue": ""
     }
   ],
   "order": [
