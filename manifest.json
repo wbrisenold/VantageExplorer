@@ -8,9 +8,18 @@
   "repository": "https://github.com/wbrisenold/OmaExplorer",
   "minOmarchyVersion": "4.0.2",
   "description": "A floating file explorer panel for the Omarchy desktop: browse folders and removable drives, preview files, search by name or content, and copy, move, rename or trash them. It follows the active theme.",
-  "kinds": ["panel"],
+  "kinds": ["panel", "bar-widget"],
   "keepLoaded": true,
   "entryPoints": {
-    "panel": "Explorer.qml"
+    "panel": "Explorer.qml",
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "OmaExplorer",
+    "description": "A folder icon that toggles the OmaExplorer file panel.",
+    "category": "Files",
+    "aliases": ["explorer", "files", "file-manager"],
+    "allowMultiple": false,
+    "defaultSection": "right"
   }
 }
