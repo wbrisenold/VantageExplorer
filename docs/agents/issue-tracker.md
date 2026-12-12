@@ -1,7 +1,7 @@
 # Issue tracker: GitHub
 
 Issues and specifications for this repository live as GitHub issues in
-`wbrisenold/OmaExplorer`. Use the `gh` CLI.
+`wbrisenold/VantageExplorer`. Use the `gh` CLI.
 
 ## Conventions
 

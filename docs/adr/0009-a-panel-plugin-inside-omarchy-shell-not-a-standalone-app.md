@@ -4,7 +4,7 @@ Context: The user wants an explorer that matches the desktop and works on the
 first pass. Omarchy runs the whole desktop as one long-lived Quickshell
 process, and the palette, spacing, fonts and hotkeys already reach plugins.
 
-Decision: OmaExplorer ships as a third-party plugin of kind `panel`, written
+Decision: Vantage Explorer ships as a third-party plugin of kind `panel`, written
 in QML, with no daemon, no second binary and no package.
 
 Consequences: The theme, spacing and motion come free, and install is one

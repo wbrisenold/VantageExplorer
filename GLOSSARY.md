@@ -31,5 +31,5 @@ synonyms. Add terms only when a decision fixes their meaning.
 | Agency gate | The hard stop at the end of Grill. The Pilot records an agency result before the spec may start. |
 | Panel | A floating-window kind of Omarchy shell plugin. It is loaded when summoned. |
 | Summon | The shell IPC call that loads a shell plugin and opens it. |
-| Places | The OmaExplorer sidebar: home, project folder, mounts, removable drives. |
+| Places | The Vantage Explorer sidebar: home, project folder, mounts, removable drives. |
 | Trash | The XDG trash, reached through `gio trash`. A delete is never an unlink. |

@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "id": "wbrisenold.omaexplorer",
-  "name": "OmaExplorer",
+  "id": "wbrisenold.vantageexplorer",
+  "name": "Vantage Explorer",
   "version": "0.1.0",
   "author": "wbrisenold",
   "license": "MIT",
-  "repository": "https://github.com/wbrisenold/OmaExplorer",
+  "repository": "https://github.com/wbrisenold/VantageExplorer",
   "minOmarchyVersion": "4.0.2",
-  "description": "A floating file explorer panel for the Omarchy desktop: browse folders and removable drives, preview files, search by name or content, and copy, move, rename or trash them. It follows the active theme.",
+  "description": "Vantage Explorer: a floating file explorer panel for the Omarchy desktop: browse folders and removable drives, preview files, search by name or content, and copy, move, rename or trash them. It follows the active theme.",
   "kinds": ["panel", "bar-widget"],
   "keepLoaded": true,
   "entryPoints": {
@@ -15,8 +15,8 @@
     "barWidget": "BarWidget.qml"
   },
   "barWidget": {
-    "displayName": "OmaExplorer",
-    "description": "A folder icon that toggles the OmaExplorer file panel.",
+    "displayName": "Vantage Explorer",
+    "description": "A folder icon that toggles the Vantage Explorer file panel.",
     "category": "Files",
     "aliases": ["explorer", "files", "file-manager"],
     "allowMultiple": false,

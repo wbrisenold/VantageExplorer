@@ -33,8 +33,8 @@ A repository is a folder that Git tracks, with its full history.
 Clone this repository:
 
 ```bash
-git clone https://github.com/wbrisenold/OmaExplorer.git
-cd OmaExplorer
+git clone https://github.com/wbrisenold/VantageExplorer.git
+cd Vantage Explorer
 ```
          
 Check which repository you are in:

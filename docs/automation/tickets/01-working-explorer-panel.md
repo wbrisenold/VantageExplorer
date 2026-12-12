@@ -4,7 +4,7 @@
 
 The whole first-pass panel from `docs/automation/spec.md`:
 
-- `manifest.json` (id `wbrisenold.omaexplorer`, kind `panel`, `keepLoaded`).
+- `manifest.json` (id `wbrisenold.vantageexplorer`, kind `panel`, `keepLoaded`).
 - `Explorer.qml`: the entry `Item` with `opened`, `open(payloadJson)`,
   `close()`, a right-edge floating window with exclusive keyboard focus, and
   the theme surface from `Commons.Color`, `Style` and `Border`.
@@ -24,13 +24,13 @@ The whole first-pass panel from `docs/automation/spec.md`:
 
 Verify on this machine: `omarchy plugin validate .` exits 0,
 `omarchy-shell shell rescanPlugins` loads it without a QML error, and
-`omarchy-shell shell toggle wbrisenold.omaexplorer` opens and hides it.
+`omarchy-shell shell toggle wbrisenold.vantageexplorer` opens and hides it.
 
 ## Acceptance criteria
 
 - `omarchy plugin validate .` exits 0.
-- `omarchy-shell shell toggle wbrisenold.omaexplorer` opens the panel and a
-  second call hides it; `omarchy-shell shell call wbrisenold.omaexplorer
+- `omarchy-shell shell toggle wbrisenold.vantageexplorer` opens the panel and a
+  second call hides it; `omarchy-shell shell call wbrisenold.vantageexplorer
   state` answers `open` or `closed`.
 - The shell log shows no QML error after the summon.
 - A 500-entry folder lists in under 200 ms.

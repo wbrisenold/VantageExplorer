@@ -2,7 +2,7 @@
 
 ## What to build
 
-`Ctrl+Alt+T` attaches the `omaexplorer` tmux session, opening its window first
+`Ctrl+Alt+T` attaches the `vantageexplorer` tmux session, opening its window first
 if it is not there. The footer shows the free space of the current folder from
 `df`. `Ctrl+Shift+F` searches names four folders deep and lists the matches with
 their relative paths.

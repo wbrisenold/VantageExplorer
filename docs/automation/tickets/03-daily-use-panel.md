@@ -5,7 +5,7 @@
 The second Grill round from `docs/automation/spec.md`: the bar icon and the
 `bar-widget` kind; a 560 by 560 floating box with `exclusiveZone: 0` and
 `OnDemand` keyboard focus; drag to move onto a folder or a place; pins saved to
-`~/.local/share/omaexplorer/pins.json`; a Recent view built by
+`~/.local/share/vantageexplorer/pins.json`; a Recent view built by
 `model/recent.py`; a terminal here and copy path; and a tidier surface.
 
 ## Acceptance criteria

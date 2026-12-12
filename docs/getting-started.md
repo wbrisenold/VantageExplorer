@@ -3,8 +3,8 @@
 ## 1. Clone the repository
 
 ```bash
-git clone https://github.com/wbrisenold/OmaExplorer.git
-cd OmaExplorer
+git clone https://github.com/wbrisenold/VantageExplorer.git
+cd Vantage Explorer
 ```
 
 ## 2. Audit the machine

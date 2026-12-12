@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Recent files and folders for OmaExplorer.
+"""Recent files and folders for Vantage Explorer.
 
 Two sources, merged and sorted newest first:
 

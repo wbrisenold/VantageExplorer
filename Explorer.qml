@@ -8,7 +8,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "model/Browse.js" as Browse
 
-// OmaExplorer: a floating file explorer panel for the Omarchy shell.
+// Vantage Explorer: a floating file explorer panel for the Omarchy shell.
 // The host loads this Item on summon and calls open(payloadJson) / close().
 Item {
   id: root
@@ -324,7 +324,7 @@ Item {
     if (preview.kind === "image") {
       preview.imageSource = "file://" + encodeURI(path)
     } else if (preview.kind === "video") {
-      thumbProc.thumbFile = "/tmp/omaexplorer-thumb.png"
+      thumbProc.thumbFile = "/tmp/vantageexplorer-thumb.png"
       thumbProc.command = ["ffmpegthumbnailer", "-i", path, "-o",
         thumbProc.thumbFile, "-s", "512", "-q", "6", "-f"]
       thumbProc.running = true
@@ -1157,10 +1157,10 @@ Item {
         root.home = this.text.trim()
         root.basePlaces = [{ name: "Home", path: root.home, removable: false, isDir: true }]
         root.refreshPlaces()
-        root.pinsFile = root.home + "/.local/share/omaexplorer/pins.json"
+        root.pinsFile = root.home + "/.local/share/vantageexplorer/pins.json"
         pinsLoad.command = ["cat", root.pinsFile]
         pinsLoad.running = true
-        root.sessionFile = root.home + "/.local/share/omaexplorer/session.json"
+        root.sessionFile = root.home + "/.local/share/vantageexplorer/session.json"
         sessionLoad.command = ["cat", root.sessionFile]
         sessionLoad.running = true
         placesProc.running = true
@@ -1406,7 +1406,7 @@ Item {
     // OnDemand, never Exclusive: the panel takes the keyboard only after a
     // click, so the windows behind it keep their keys while it is open.
     WlrLayershell.keyboardFocus: root.opened ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
-    WlrLayershell.namespace: "omarchy-omaexplorer"
+    WlrLayershell.namespace: "omarchy-vantageexplorer"
 
     Rectangle {
       id: card
@@ -1439,7 +1439,7 @@ Item {
           }
 
           Text {
-            text: "OmaExplorer"
+            text: "Vantage Explorer"
             color: Commons.Color.popups.text
             font.family: Style.font.family
             font.pixelSize: Style.font.title
@@ -2251,7 +2251,7 @@ Item {
   }
 
   ShellIpc {
-    target: "wbrisenold.omaexplorer"
+    target: "wbrisenold.vantageexplorer"
     function state(): string { return root.state() }
     function show(payloadJson: string): string {
       root.open(payloadJson)

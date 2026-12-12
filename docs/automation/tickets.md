@@ -1,4 +1,4 @@
-# Ticket plan: OmaExplorer
+# Ticket plan: Vantage Explorer
 
 ## 01 Working explorer panel
 
@@ -6,7 +6,7 @@
 
 The whole first-pass panel from `docs/automation/spec.md`:
 
-- `manifest.json` (id `wbrisenold.omaexplorer`, kind `panel`, `keepLoaded`).
+- `manifest.json` (id `wbrisenold.vantageexplorer`, kind `panel`, `keepLoaded`).
 - `Explorer.qml`: the entry `Item` with `opened`, `open(payloadJson)`,
   `close()`, a right-edge floating window with exclusive keyboard focus, and
   the theme surface from `Commons.Color`, `Style` and `Border`.
@@ -26,13 +26,13 @@ The whole first-pass panel from `docs/automation/spec.md`:
 
 Verify on this machine: `omarchy plugin validate .` exits 0,
 `omarchy-shell shell rescanPlugins` loads it without a QML error, and
-`omarchy-shell shell toggle wbrisenold.omaexplorer` opens and hides it.
+`omarchy-shell shell toggle wbrisenold.vantageexplorer` opens and hides it.
 
 ### Acceptance criteria
 
 - `omarchy plugin validate .` exits 0.
-- `omarchy-shell shell toggle wbrisenold.omaexplorer` opens the panel and a
-  second call hides it; `omarchy-shell shell call wbrisenold.omaexplorer
+- `omarchy-shell shell toggle wbrisenold.vantageexplorer` opens the panel and a
+  second call hides it; `omarchy-shell shell call wbrisenold.vantageexplorer
   state` answers `open` or `closed`.
 - The shell log shows no QML error after the summon.
 - A 500-entry folder lists in under 200 ms.
@@ -73,7 +73,7 @@ key. The settings are read once on open and on `reloadConfig`.
 The second Grill round from `docs/automation/spec.md`: the bar icon and the
 `bar-widget` kind; a 560 by 560 floating box with `exclusiveZone: 0` and
 `OnDemand` keyboard focus; drag to move onto a folder or a place; pins saved to
-`~/.local/share/omaexplorer/pins.json`; a Recent view built by
+`~/.local/share/vantageexplorer/pins.json`; a Recent view built by
 `model/recent.py`; a terminal here and copy path; and a tidier surface.
 
 ### Acceptance criteria
@@ -99,7 +99,7 @@ The second Grill round from `docs/automation/spec.md`: the bar icon and the
 ### What to build
 
 Write the tab list and the active tab to
-`~/.local/share/omaexplorer/session.json` on close and on every tab change, read
+`~/.local/share/vantageexplorer/session.json` on close and on every tab change, read
 it once before the first listing, and restore it. Check the restored folder
 with `test -d`, and fall back to home when the file is missing, broken or
 stale. A payload path still wins.
@@ -121,7 +121,7 @@ stale. A payload path still wins.
 
 ### What to build
 
-`Ctrl+Alt+T` attaches the `omaexplorer` tmux session, opening its window first
+`Ctrl+Alt+T` attaches the `vantageexplorer` tmux session, opening its window first
 if it is not there. The footer shows the free space of the current folder from
 `df`. `Ctrl+Shift+F` searches names four folders deep and lists the matches with
 their relative paths.

@@ -137,8 +137,8 @@ restart. Run `ctx_doctor` again after an upgrade.
 | --- | --- | --- |
 | `~/.agents/mcp.json` | Adds the `context-mode` server as a `sh -c` wrapper that `cd`s to this repository. All other servers, keys and values stay. | Recorded in the manifest |
 | `~/.agents/hooks.json` | Adds one `PreToolUse` and one `PostToolUse` group, with the `claude-code` adapter. Other hooks, matchers and order stay. | Recorded in the manifest |
-| `~/.local/state/OmaExplorer/context-mode-owned.json` | The manifest: what was added, so removal is exact. | This script |
-| `~/.local/state/OmaExplorer/backups/<stamp>/` | Timestamped copies of each file before a change. | This script |
+| `~/.local/state/VantageExplorer/context-mode-owned.json` | The manifest: what was added, so removal is exact. | This script |
+| `~/.local/state/VantageExplorer/backups/<stamp>/` | Timestamped copies of each file before a change. | This script |
 
 The hook matcher is `Bash|Read|Grep|Edit|Write`, unanchored, with a 10 s
 timeout. That is the set that fired on 2026-12-11. Freebuff sends its own tool

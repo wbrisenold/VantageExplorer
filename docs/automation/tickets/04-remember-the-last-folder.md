@@ -3,7 +3,7 @@
 ## What to build
 
 Write the tab list and the active tab to
-`~/.local/share/omaexplorer/session.json` on close and on every tab change, read
+`~/.local/share/vantageexplorer/session.json` on close and on every tab change, read
 it once before the first listing, and restore it. Check the restored folder
 with `test -d`, and fall back to home when the file is missing, broken or
 stale. A payload path still wins.

@@ -1,17 +1,17 @@
-# OmaExplorer
+# Vantage Explorer
 
 A floating file explorer panel for the Omarchy desktop. It browses folders and
 removable drives, previews files, moves them with the pointer, keeps your
 working folders one click away, and follows the active Omarchy theme.
 
-![The OmaExplorer panel open on a home folder](docs/screenshots/explorer.png)
+![The Vantage Explorer panel open on a home folder](docs/screenshots/explorer.png)
 
 It is a shell plugin of kind `panel`, with a `bar-widget` entry for its bar
 icon: QML inside `omarchy-shell`, no daemon, no second binary, no package of
 its own. The panel is a layer-shell surface, so it floats over tiled windows
 and reserves no space: opening it never moves or resizes them.
 
-- **Repository:** <https://github.com/wbrisenold/OmaExplorer>
+- **Repository:** <https://github.com/wbrisenold/VantageExplorer>
 - **Licence:** MIT. The engineering layer this repo carries is documented in
   [AGENTS.md](AGENTS.md).
 
@@ -37,7 +37,7 @@ and reserves no space: opening it never moves or resizes them.
   in a new one.
 - **Remembers your place.** The folder and the tabs you had open come back
   after you close the panel and after a shell restart. The session is
-  `~/.local/share/omaexplorer/session.json`.
+  `~/.local/share/vantageexplorer/session.json`.
 - **Find.** Filter the folder by name, or search its content with `rg`.
 - **File actions.** New folder, rename, copy, cut, paste, trash, and open with
   a chosen app.
@@ -76,17 +76,17 @@ The Recent view, with the paths relative to your home folder:
 ## Install
 
 ```bash
-omarchy plugin add https://github.com/wbrisenold/OmaExplorer.git --enable --yes
+omarchy plugin add https://github.com/wbrisenold/VantageExplorer.git --enable --yes
 ```
 
 Put the folder icon on the bar once:
 
 ```bash
-omarchy bar put wbrisenold.omaexplorer --after omarchy.agents
+omarchy bar put wbrisenold.vantageexplorer --after omarchy.agents
 ```
 
-`omarchy bar move wbrisenold.omaexplorer` moves it to another section or
-position. `omarchy plugin remove wbrisenold.omaexplorer` removes it again.
+`omarchy bar move wbrisenold.vantageexplorer` moves it to another section or
+position. `omarchy plugin remove wbrisenold.vantageexplorer` removes it again.
 
 ## How to use it
 
@@ -94,19 +94,19 @@ position. `omarchy plugin remove wbrisenold.omaexplorer` removes it again.
 own; add one line to your bindings and pick a key that is free:
 
 ```conf
-bind = SUPER, E, exec, omarchy-shell shell toggle wbrisenold.omaexplorer '{}'
+bind = SUPER, E, exec, omarchy-shell shell toggle wbrisenold.vantageexplorer '{}'
 ```
 
 The plugin never edits your bindings. To start in a folder, pass a path:
 
 ```bash
-omarchy-shell shell toggle wbrisenold.omaexplorer '{"path":"/home/you/Downloads"}'
+omarchy-shell shell toggle wbrisenold.vantageexplorer '{"path":"/home/you/Downloads"}'
 ```
 
 To open straight on Recent:
 
 ```bash
-omarchy-shell shell toggle wbrisenold.omaexplorer '{"mode":"recent"}'
+omarchy-shell shell toggle wbrisenold.vantageexplorer '{"mode":"recent"}'
 ```
 
 **It opens where you left it.** The folder and tabs from your last close come
@@ -206,7 +206,7 @@ omarchy plugin validate .
 ```
 
 To try a working copy without a clone, place this folder at
-`~/.config/omarchy/plugins/wbrisenold.omaexplorer`, run
+`~/.config/omarchy/plugins/wbrisenold.vantageexplorer`, run
 `omarchy-shell shell rescanPlugins`, then toggle it. A shell restart picks up a
 changed entry point; saving a file reloads the rest.
 

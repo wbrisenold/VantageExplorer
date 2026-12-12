@@ -4,7 +4,7 @@
 
 Use GitHub private vulnerability reporting:
 
-<https://github.com/wbrisenold/OmaExplorer/security/advisories/new>
+<https://github.com/wbrisenold/VantageExplorer/security/advisories/new>
 
 Do not open a public issue for a vulnerability. Include the affected file or
 version, a minimal reproduction, the impact, and any known mitigation.

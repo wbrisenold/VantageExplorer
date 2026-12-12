@@ -1,4 +1,4 @@
-# Spec: OmaExplorer
+# Spec: Vantage Explorer
 
 A floating file explorer `panel` plugin for Omarchy, written in QML. Settled in
 Grill: see `docs/automation/grill-summary.md` and
@@ -11,7 +11,7 @@ Folio/Nautilus, which ignores the theme; a fullscreen search overlay such as
 `crmne.files`; or a separate app such as Omafiles or Flea. Neither shape keeps
 a browsable folder beside the work. A developer wants the folder of last week's
 AI project, and a photographer wants to move photos off a card into a project
-folder, with a preview. OmaExplorer adds the missing shape: a floating panel
+folder, with a preview. Vantage Explorer adds the missing shape: a floating panel
 that stays open, lists real directories and removable drives, previews files in
 place, and does the file actions in the active theme.
 
@@ -39,8 +39,8 @@ place, and does the file actions in the active theme.
 
 ### Shape
 
-- `manifest.json`: `schemaVersion: 1`, id `wbrisenold.omaexplorer`, name
-  `OmaExplorer`, `kinds: ["panel"]`, `entryPoints: {"panel": "Explorer.qml"}`
+- `manifest.json`: `schemaVersion: 1`, id `wbrisenold.vantageexplorer`, name
+  `Vantage Explorer`, `kinds: ["panel"]`, `entryPoints: {"panel": "Explorer.qml"}`
   and `keepLoaded: true`. The id never starts with `omarchy.`.
 - `Explorer.qml` is the panel entry. It is an `Item` with
   `property bool opened`, `function open(payloadJson)` and `function close()`,
@@ -115,7 +115,7 @@ place, and does the file actions in the active theme.
 
 - `README.md` gives the install command
   (`omarchy plugin add <repo> --enable --yes`), the toggle command
-  (`omarchy-shell shell toggle wbrisenold.omaexplorer`) and the exact Hyprland
+  (`omarchy-shell shell toggle wbrisenold.vantageexplorer`) and the exact Hyprland
   binding line to add by hand. The plugin never edits the user's bindings.
 - The repository keeps `LICENSE` (MIT) and a short `AGENTS.md` pointer.
 
@@ -138,8 +138,8 @@ place, and does the file actions in the active theme.
 ## Acceptance criteria
 
 1. `omarchy plugin validate .` exits 0 at the repository root.
-2. `omarchy-shell shell toggle wbrisenold.omaexplorer` shows the panel; a
-   second call hides it; `omarchy-shell shell call wbrisenold.omaexplorer
+2. `omarchy-shell shell toggle wbrisenold.vantageexplorer` shows the panel; a
+   second call hides it; `omarchy-shell shell call wbrisenold.vantageexplorer
    state` answers `open` or `closed`.
 3. The shell log has no QML error after the summon.
 4. A folder with 500 entries lists in under 200 ms on this machine.
@@ -202,13 +202,13 @@ opens a terminal in the folder on screen. `Ctrl+Shift+C` copies a path.
 - `manifest.json` lists `panel` and `bar-widget`, with `entryPoints.barWidget`
   and `barWidget.defaultSection`.
 - `BarWidget.qml` is one folder icon that calls
-  `bar.shell.toggle("wbrisenold.omaexplorer", "{}")` and owns no state.
+  `bar.shell.toggle("wbrisenold.vantageexplorer", "{}")` and owns no state.
 - The window is a `PanelWindow` with `implicitWidth`, `implicitHeight`,
   anchored top and right, `exclusiveZone: 0`, and
   `WlrKeyboardFocus.OnDemand` while open.
 - Drag uses an eight pixel threshold, a floating name chip, a highlighted
   target, and a `test -e` check before any `mv`.
-- Pins are `{path, dir}` objects in `~/.local/share/omaexplorer/pins.json`, read
+- Pins are `{path, dir}` objects in `~/.local/share/vantageexplorer/pins.json`, read
   at start, written after every change, and shown first in Places with a star.
 - Recent is a view, not a folder: rows carry `fullPath` and every action reads
   its path through one helper. `model/recent.py` reports
@@ -252,7 +252,7 @@ back to home.
 
 **Requirements.**
 
-- The session file is `~/.local/share/omaexplorer/session.json` and holds
+- The session file is `~/.local/share/vantageexplorer/session.json` and holds
   `{ "tabs": ["/path", ...], "index": 0 }`.
 - It is written on close and whenever the tab list changes.
 - It is read once, before the first listing, and parsed defensively: a missing
@@ -285,9 +285,9 @@ subfolders.
 
 **Requirements.**
 
-- Persistent terminal: `tmux` session named `omaexplorer`, opened with
-  `omarchy-launch-or-focus omaexplorer-terminal -- omarchy-launch-terminal
-  --app-id=omaexplorer-terminal --dir=<folder> tmux new -As omaexplorer`. If
+- Persistent terminal: `tmux` session named `vantageexplorer`, opened with
+  `omarchy-launch-or-focus vantageexplorer-terminal -- omarchy-launch-terminal
+  --app-id=vantageexplorer-terminal --dir=<folder> tmux new -As vantageexplorer`. If
   `tmux` is missing, open a plain terminal in the folder instead.
 - Free space: `df -h --output=avail <folder>`, shown in the footer next to the
   path, refreshed with every listing and cleared on the Recent view.
