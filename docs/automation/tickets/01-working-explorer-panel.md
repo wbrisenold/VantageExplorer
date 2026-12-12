@@ -45,3 +45,30 @@ Verify on this machine: `omarchy plugin validate .` exits 0,
 ## Blocked by
 
 - none
+
+## Result
+
+Shipped as `manifest.json`, `Explorer.qml` and `model/Browse.js`. The planned
+`Listing.qml`, `Places.qml`, `Tabs.qml`, `Preview.qml`, `Search.qml`,
+`Actions.qml` and `OpenWith.qml` did not become separate files: the panel is one
+`Item` tree with one file per concern only where the logic is pure
+(`Browse.js`). The sections live in `Explorer.qml` under comment headers.
+
+What was seen on this machine, 2026-12-12:
+
+- `omarchy plugin validate .` exits 0; `./bin/tpl check` reports 56 passed, 0
+  failed, 9 skipped.
+- `omarchy-shell shell toggle wbrisenold.omaexplorer` opens the panel and the
+  second call closes it; `state` answers `open` then `closed`; the shell log
+  shows no QML error.
+- 500 entries in `/tmp/omatest-tree/big` listed in one pass, and the listing
+  arrived before the next 700 ms step.
+- Preview: a JPEG and an MP4 poster (through `ffmpegthumbnailer`) render, a
+  Markdown file shows its text, and a corrupt JPEG falls back to "Cannot
+  preview this file".
+- Copy, cut, paste with an overwrite confirm, rename, new folder, trash and
+  content search were driven through the component's own `handleKey` and input
+  methods in an isolated `qs -p` harness; the file system agreed after each
+  step and `gio trash` moved a file under `$HOME` to the trash.
+- Not checked: a real removable drive under `/run/media` (none attached), a
+  theme switch while the panel is open, and `rg` missing (`rg` is installed).
