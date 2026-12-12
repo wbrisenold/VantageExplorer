@@ -39,8 +39,8 @@ and reserves no space: opening it never moves or resizes them.
 - **Pick several rows.** `Space` picks the row under the cursor and `Shift+↑`
   or `Shift+↓` widens the range. The header shows how many are picked, and
   copy, cut, trash and drag then act on all of them. `Esc` clears the picks.
-- **Drag to move.** Drag a row onto a folder row or onto a place and the file
-  moves there. An existing name stops the move; nothing is overwritten.
+- **Drag to move.** Drag a row onto a folder row, a place, or a tab, and the
+  file moves there. An existing name stops the move; nothing is overwritten.
 - **Pins.** Keep files and folders at the top of the Places column. They
   survive a shell restart and a plugin update.
 - **Recent view.** Everything opened in any app, plus what changed under your

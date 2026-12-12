@@ -392,6 +392,7 @@ Item {
   property real dragY: 0
   property int dropRow: -1
   property int dropPlace: -1
+  property int dropTab: -1
   property string dropHint: ""
   property string pendingMoveFrom: ""
   property string pendingMoveTo: ""
@@ -403,6 +404,7 @@ Item {
     var paths = picked[rowPath(row)] === true ? pickList() : []
     if (paths.length === 0) paths = [rowPath(row)]
     dragging = true
+    dropTab = -1
     dragPaths = paths
     dragPath = paths[0]
     dragName = paths.length > 1 ? paths.length + " items" : row.name
@@ -414,20 +416,33 @@ Item {
   // Which folder or place sits under a point in the panel. Rows and places
   // have a fixed height, so the index is arithmetic: no hit test per row.
   function targetAt(x, y) {
+    // A tab stands for the folder it shows, so a drop on a tab moves there.
+    var s = tabFlick.mapFromItem(card, x, y)
+    if (s.x >= 0 && s.y >= 0 && s.x < tabFlick.width && s.y < tabFlick.height) {
+      var count = tabs.length + termSessions.length
+      var step = tabWidthFor(count) + Style.space(2)
+      var ti = Math.floor((s.x + tabFlick.contentX) / step)
+      if (ti >= 0 && ti < count) {
+        var dir = ti < tabs.length
+          ? tabs[ti].path
+          : (termSessions[ti - tabs.length] ? termSessions[ti - tabs.length].dir : "")
+        return { place: -1, row: -1, tab: ti, path: dir }
+      }
+    }
     var p = placeList.mapFromItem(card, x, y)
     if (p.x >= 0 && p.y >= 0 && p.x < placeList.width && p.y < placeList.height) {
       var pi = Math.floor((p.y + placeList.contentY) / placeHeight)
       if (pi >= 0 && pi < places.length && places[pi].isDir !== false && places[pi].recent !== true && places[pi].path !== currentPath) {
-        return { place: pi, row: -1, path: places[pi].path }
+        return { place: pi, row: -1, tab: -1, path: places[pi].path }
       }
-      if (pi >= 0 && pi < places.length) return { place: pi, row: -1, path: "" }
+      if (pi >= 0 && pi < places.length) return { place: pi, row: -1, tab: -1, path: "" }
     }
     var q = list.mapFromItem(card, x, y)
     if (q.x >= 0 && q.y >= 0 && q.x < list.width && q.y < list.height) {
       var ri = Math.floor((q.y + list.contentY) / rowHeight)
       if (ri >= 0 && ri < listRows.length) {
-        if (listRows[ri].isDir) return { place: -1, row: ri, path: rowPath(listRows[ri]) }
-        return { place: -1, row: ri, path: "" }
+        if (listRows[ri].isDir) return { place: -1, row: ri, tab: -1, path: rowPath(listRows[ri]) }
+        return { place: -1, row: ri, tab: -1, path: "" }
       }
     }
     return null
@@ -437,12 +452,14 @@ Item {
     dragX = x
     dragY = y
     var t = targetAt(x, y)
-    dropRow = t ? t.row : -1
-    dropPlace = t ? t.place : -1
+    dropRow = t ? (t.row === undefined ? -1 : t.row) : -1
+    dropPlace = t ? (t.place === undefined ? -1 : t.place) : -1
+    dropTab = t && t.tab !== undefined ? t.tab : -1
     if (!t) dropHint = ""
     else if (t.path === "") dropHint = "Not a folder"
     else if (t.path === currentPath || t.path === Browse.parent(dragPath)) dropHint = "Already here"
     else if (dragPath === t.path || dragPath.indexOf(t.path + "/") === 0) dropHint = "Cannot move into itself"
+    else if (t.tab !== undefined && t.tab >= 0) dropHint = "Move into tab " + Browse.base(t.path)
     else dropHint = "Move into " + Browse.base(t.path)
   }
 
@@ -455,6 +472,11 @@ Item {
     if (!t || !src || t.path === "") { status = "Drop cancelled"; return }
     if (t.path === currentPath || t.path === Browse.parent(src)) { status = name + " is already here"; return }
     if (src === t.path || src.indexOf(t.path + "/") === 0) { status = "Cannot move a folder into itself"; return }
+    // A drop on a tab shows that tab, so the moved file is in view.
+    if (t.tab !== undefined && t.tab >= 0) {
+      if (t.tab < tabs.length) selectTab(t.tab)
+      else termIndex = t.tab - tabs.length
+    }
     if (paths.length > 1) { moveMany(t.path, paths); return }
     moveTo(t.path, src)
   }
@@ -491,6 +513,7 @@ Item {
 
   function cancelDrag() {
     dragging = false
+    dropTab = -1
     dragPaths = []
     dragPath = ""
     dragName = ""
@@ -2051,9 +2074,11 @@ Item {
               width: root.tabWidthFor(root.tabs.length + root.termSessions.length)
               height: Style.space(28)
               radius: Style.space(5)
-              color: active
-                ? Util.alpha(Commons.Color.accent, 0.16)
-                : tabMouse.containsMouse ? Util.alpha(Commons.Color.popups.text, 0.06) : "transparent"
+              color: index === root.dropTab
+                ? Util.alpha(Commons.Color.accent, 0.4)
+                : active
+                  ? Util.alpha(Commons.Color.accent, 0.16)
+                  : tabMouse.containsMouse ? Util.alpha(Commons.Color.popups.text, 0.06) : "transparent"
 
               Rectangle {
                 visible: active
@@ -2130,9 +2155,11 @@ Item {
               width: root.tabWidthFor(root.tabs.length + root.termSessions.length)
               height: Style.space(28)
               radius: Style.space(5)
-              color: active
-                ? Util.alpha(Commons.Color.accent, 0.16)
-                : termTabMouse.containsMouse ? Util.alpha(Commons.Color.popups.text, 0.06) : "transparent"
+              color: root.tabs.length + index === root.dropTab
+                ? Util.alpha(Commons.Color.accent, 0.4)
+                : active
+                  ? Util.alpha(Commons.Color.accent, 0.16)
+                  : termTabMouse.containsMouse ? Util.alpha(Commons.Color.popups.text, 0.06) : "transparent"
 
               Rectangle {
                 visible: active

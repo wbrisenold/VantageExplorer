@@ -140,6 +140,17 @@
       ],
       "file": "docs/automation/tickets/18-close-tabs.md",
       "issue": ""
+    },
+    {
+      "id": "19",
+      "title": "Move folders between tabs",
+      "what": "Tabs are drop targets: a dragged row, or every picked row, moves into that tab's folder, with the tab tinted, the hint naming it, and the target tab shown after the drop.",
+      "acceptance": "- A folder dragged onto another tab moves there.\n- The hint names the tab and the tab is tinted.\n- A self drop is refused.\n- `./bin/tpl check` passes.",
+      "blocked_by": [
+        "14"
+      ],
+      "file": "docs/automation/tickets/19-drop-on-tabs.md",
+      "issue": ""
     }
   ],
   "order": [
