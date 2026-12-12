@@ -1407,9 +1407,11 @@ Item {
             Text {
               id: countLabel
               anchors.centerIn: parent
-              text: root.busy
-                ? "working…"
-                : String(root.listRows.length) + (root.listRows.length === 1 ? " item" : " items")
+              text: root.terminalMode
+                ? (root.termReady ? "shell" : "starting…")
+                : root.busy
+                  ? "working…"
+                  : String(root.listRows.length) + (root.listRows.length === 1 ? " item" : " items")
               color: Commons.Color.accent
               font.family: Style.font.family
               font.pixelSize: Style.font.caption
@@ -1907,6 +1909,7 @@ Item {
           text: root.dragging
             ? (root.dropHint !== "" ? root.dropHint : "drop on a folder or a place")
             : root.status !== "" ? root.status
+            : root.terminalMode ? "enter runs · up/down history · ^c stops · esc back to files"
             : "j/k move · enter open · drag move · ^p pin · / find · ^f content · del trash"
           elide: Text.ElideRight
           color: root.dragging || root.status !== "" ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.4)

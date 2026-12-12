@@ -1,5 +1,6 @@
-Explorer.qml:514 medium: the persistent terminal attaches to the session made on the first press, so a later press in another folder focuses the old window in the old folder; that is the point of a session and it is documented, but it will surprise the first time.
-Explorer.qml:545 low: the deep search has no time limit and no cancel, and a second Ctrl+Shift+F replaces the running find while the first still walks the tree.
-Explorer.qml:532 low: free space comes from the filesystem of the current folder, so a folder reached through a symlink to another drive shows that other drive's number under a path that does not name it.
-Explorer.qml:545 low: deep results replace entries, and their names are paths relative to the folder, so a clash check after a rename compares against relative names only.
-Explorer.qml:514 low: the focus helper depends on the terminal passing --app-id; a terminal that drops it opens a second window on every press. This was checked with the default terminal only, whose class came out as omaexplorer-terminal.
+Explorer.qml:529 low: the startup cd line shows twice before the first prompt, because the pty echoes the write before the shell draws its prompt.
+Explorer.qml:544 medium: no ANSI colour, so a coloured prompt or ls --color comes out plain and a red error looks like any other line.
+Explorer.qml:1139 medium: a full-screen app started in the tab writes cursor moves that the stripper turns into noise, and the noise stays until the app exits.
+Explorer.qml:1139 low: the collector keeps the whole output while the transcript is capped at 60 000 characters, so a long session still grows the buffer.
+Explorer.qml:561 low: the history and the shell live in memory only, so a plugin reload loses both.
+Explorer.qml:561 low: Ctrl+C in the prompt is taken as an interrupt, so the usual copy shortcut does not work on the input line while the tab is open.

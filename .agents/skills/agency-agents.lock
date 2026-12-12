@@ -1,0 +1,9 @@
+{
+  "source": "https://github.com/msitarzewski/agency-agents",
+  "commit": "dca2ec4dfad654e7e0b355786aa79566ecdeb7d1",
+  "installed": [
+    "agency-ui-designer",
+    "agency-ui-finish-gate-reviewer"
+  ],
+  "updated": "2026-12-12"
+}
