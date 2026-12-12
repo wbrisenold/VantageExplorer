@@ -30,14 +30,26 @@
       ],
       "file": "docs/automation/tickets/03-daily-use-panel.md",
       "issue": ""
+    },
+    {
+      "id": "04",
+      "title": "Remember the last folder",
+      "what": "Write the tab list and the active tab to\n`~/.local/share/omaexplorer/session.json` on close and on every tab change, read\nit once before the first listing, and restore it. Check the restored folder\nwith `test -d`, and fall back to home when the file is missing, broken or\nstale. A payload path still wins.",
+      "acceptance": "- Open a folder other than home, close the panel, restart the shell, open it:\n  the same folder is listed.\n- Two tabs, close, reopen: both tabs and the active tab are back.\n- A saved folder that was deleted falls back to home.\n- `{\"path\": \"/tmp\"}` still opens `/tmp`.\n- `./bin/tpl check` passes.",
+      "blocked_by": [
+        "03"
+      ],
+      "file": "docs/automation/tickets/04-remember-the-last-folder.md",
+      "issue": ""
     }
   ],
   "order": [
     "01",
     "02",
-    "03"
+    "03",
+    "04"
   ],
   "frontier": [
-    "03"
+    "04"
   ]
 }

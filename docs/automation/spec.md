@@ -241,6 +241,38 @@ the walk is bounded. `OnDemand` could make the panel hard to type into, so a
 click gives it the keyboard. `mv` could overwrite, so the target is tested
 first.
 
+## Change set 3: remember the last folder
+
+**Problem.** The panel opens at the home folder after every shell restart, so a
+user who works in one project folder re-finds it every morning.
+
+**Objectives.** Restore the tab list and the active tab from the last close,
+across a shell restart. A payload path still wins. A folder that is gone falls
+back to home.
+
+**Requirements.**
+
+- The session file is `~/.local/share/omaexplorer/session.json` and holds
+  `{ "tabs": ["/path", ...], "index": 0 }`.
+- It is written on close and whenever the tab list changes.
+- It is read once, before the first listing, and parsed defensively: a missing
+  or broken file opens home.
+- The restored folder is checked with `test -d`; a stale path falls back to
+  home.
+- A payload path (`{"path": ...}`) still opens that folder on top of the
+  restored tabs.
+
+**Acceptance criteria.** Open a folder other than home, close, restart the
+shell, open: the same folder is listed. Two tabs, close, reopen: both tabs and
+the active tab are back. A saved folder that was deleted: the panel opens at
+home. A payload path still opens that folder.
+
+**Exclusions.** Cursor position, filter text and scroll position are not
+saved. Recent is a view and is not restored.
+
+**Risks.** A stale path could show an empty panel, so the path is tested. A
+truncated file could fail to parse, so a failure opens home.
+
 ## Research brief
 
 The second round used `docs/automation/research-brief.md`, recorded 2026-12-12
