@@ -175,6 +175,81 @@ place, and does the file actions in the active theme.
 - A 560-pixel panel can be too narrow for a wide photo grid. Mitigation: the
   preview is a single item, not a grid, and the width is one setting.
 
+## Change set 2: bar, drag, pins, recent
+
+Settled in the second Grill round: `docs/automation/grill-summary.md`.
+
+**Problem.** The first panel did not survive daily use. It opened full height
+and asked Hyprland for 636 pixels on the right, so opening it squeezed every
+tiled window. It took the keyboard whenever it was open, so typing in the
+window behind did nothing. A user could not move a file with the pointer, keep
+a working folder at hand, see what changed recently, or open a terminal where
+they were looking.
+
+**Objectives.** A folder icon on the bar; a 560 by 560 floating box that
+reserves no space; the keyboard only after a click; drag to move; pins saved
+across restarts; a Recent view; a terminal here and copy path; and a tidier
+surface.
+
+**Stories.** I press the bar icon and the panel appears over my editor, which
+keeps its size and its keys. I drag `notes.md` onto the `Work` row and it moves.
+I pin `~/Projects/folio-local` once and it is one click away later. I open
+Recent and click the card folder I copied from an hour ago. `Ctrl+Shift+T`
+opens a terminal in the folder on screen. `Ctrl+Shift+C` copies a path.
+
+**Requirements.**
+
+- `manifest.json` lists `panel` and `bar-widget`, with `entryPoints.barWidget`
+  and `barWidget.defaultSection`.
+- `BarWidget.qml` is one folder icon that calls
+  `bar.shell.toggle("wbrisenold.omaexplorer", "{}")` and owns no state.
+- The window is a `PanelWindow` with `implicitWidth`, `implicitHeight`,
+  anchored top and right, `exclusiveZone: 0`, and
+  `WlrKeyboardFocus.OnDemand` while open.
+- Drag uses an eight pixel threshold, a floating name chip, a highlighted
+  target, and a `test -e` check before any `mv`.
+- Pins are `{path, dir}` objects in `~/.local/share/omaexplorer/pins.json`, read
+  at start, written after every change, and shown first in Places with a star.
+- Recent is a view, not a folder: rows carry `fullPath` and every action reads
+  its path through one helper. `model/recent.py` reports
+  `<mtime> <size> <d|f> <path>`, walks the home folder to depth three with a two
+  second budget, and keeps the newest 80.
+- Terminal uses `omarchy-launch-terminal --dir=<folder>`; copy path uses
+  `wl-copy`.
+- Every colour comes from `Commons.Color`, `Style` and `Util.alpha`.
+
+**Constraints.** QML inside `omarchy-shell`, no daemon and no package.
+Wayland does not let a layer-shell surface drag a file into another
+application, so drag stays inside the panel. `python3` is the only new
+runtime dependency. One window, one screen.
+
+**Acceptance criteria.** `omarchy plugin validate .` exits 0 and
+`./bin/tpl check` passes. `omarchy plugin list` shows `panel,bar-widget` as
+enabled. With the panel open, the reserved area is `[0, 54, 0, 0]` and a tiled
+window keeps its size. A dragged file lands; an existing name stops the move; a
+folder cannot go into itself. A pinned file and folder both survive
+`omarchy-restart-shell`. Recent lists 80 items in under a second and walks into
+a folder. The footer shows `^p pin` without clipping.
+
+**Exclusions.** Dragging a file out of the panel into another app; a settings
+UI for the panel size or the Recent window; writing to the desktop's recent
+list; Recent across machines or per tab.
+
+**Risks.** A drag that starts on an ordinary click could fight double-click, so
+the threshold and the release decide. A large home folder could slow Recent, so
+the walk is bounded. `OnDemand` could make the panel hard to type into, so a
+click gives it the keyboard. `mv` could overwrite, so the target is tested
+first.
+
+## Research brief
+
+The second round used `docs/automation/research-brief.md`, recorded 2026-12-12
+with the pinned `last30days` 4.10.0 tool. The evidence put speed of the common
+path and one place for recent work above feature count:
+
+- <https://github.com/jordond/dfdu>
+- <https://github.com/Termix-SSH/Plugin-File-Manager/issues/88>
+
 ## Domain references
 
 - [Glossary](../../GLOSSARY.md)

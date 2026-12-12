@@ -19,13 +19,25 @@
       ],
       "file": "docs/automation/tickets/02-panel-settings-and-sort-order.md",
       "issue": ""
+    },
+    {
+      "id": "03",
+      "title": "Daily-use panel",
+      "what": "The second Grill round from `docs/automation/spec.md`: the bar icon and the\n`bar-widget` kind; a 560 by 560 floating box with `exclusiveZone: 0` and\n`OnDemand` keyboard focus; drag to move onto a folder or a place; pins saved to\n`~/.local/share/omaexplorer/pins.json`; a Recent view built by\n`model/recent.py`; a terminal here and copy path; and a tidier surface.",
+      "acceptance": "- `omarchy plugin validate .` exits 0 and `./bin/tpl check` passes.\n- `omarchy plugin list` shows `panel,bar-widget` as enabled, and the folder\n  icon sits on the bar.\n- With the panel open, the monitor reserves `[0, 54, 0, 0]` on the right, and\n  the tiled window keeps its size.\n- A dragged file lands in the target folder; an existing name stops the move;\n  a folder cannot be dropped into itself.\n- A pinned file and a pinned folder show at the top of Places with a star and\n  survive `omarchy-restart-shell`.\n- Recent lists 80 items, `Recent` leads Places, and a folder row walks into it.\n- The footer shows `^p pin` without clipping.",
+      "blocked_by": [
+        "01"
+      ],
+      "file": "docs/automation/tickets/03-daily-use-panel.md",
+      "issue": ""
     }
   ],
   "order": [
     "01",
-    "02"
+    "02",
+    "03"
   ],
   "frontier": [
-    "01"
+    "03"
   ]
 }
