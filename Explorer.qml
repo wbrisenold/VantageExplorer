@@ -536,6 +536,8 @@ Item {
   }
 
   function applyFreeSpace(text) {
+    // A df that started before Recent was opened can land after it.
+    if (recentMode) { freeSpace = ""; return }
     var lines = text.split("\n")
     freeSpace = lines.length > 1 && lines[1].trim() !== "" ? lines[1].trim() : ""
   }
