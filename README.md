@@ -41,9 +41,12 @@ and reserves no space: opening it never moves or resizes them.
   a chosen app.
 - **Terminal here, copy path.** One key each, and the terminal has an icon in
   the header.
-- **A persistent terminal.** `Ctrl+Alt+T` attaches one `tmux` session named
-  `omaexplorer`. Close the window by mistake and the same session comes back
-  with its scrollback and the jobs still running in it.
+- **A terminal tab inside the panel.** `Ctrl+Alt+T` opens a shell in the open
+  folder in place of the list and the preview, with the command line in the
+  prompt bar. The session stays alive while the panel is loaded, so closing
+  and opening the panel keeps the shell, its history and its folder. `Esc`
+  goes back to the files. It runs `script(1)` and a normal command line, so a
+  full-screen app such as `vim` or `htop` needs `Ctrl+Shift+T` instead.
 - **Free space in the footer.** The room left on the folder's drive, refreshed
   with every listing.
 - **Deep name search.** `Ctrl+Shift+F` finds a name up to four folders down and
@@ -128,12 +131,14 @@ file to open it.
 `Ctrl+O` opens with an app of your choice. Copy first, remove after: a failed
 move leaves the source in place.
 
-**Take the folder with you.** `Ctrl+Shift+T` opens a terminal in the folder on
-screen, not in your home folder. `Ctrl+Alt+T` attaches the persistent `tmux`
-session instead, so a closed window comes back with its history and its running
-jobs; the first press creates the session in the folder on screen. `Ctrl+Shift+C`
-copies the full path of the selection. The terminal icon and the copy icon in
-the header open a terminal and copy a path.
+**Take the folder with you.** `Ctrl+Alt+T` opens the terminal tab in the
+folder on screen: the list and the preview give way to the shell, and the bar
+at the bottom takes the command. `Enter` runs it, `Up` and `Down` walk the
+history, `Ctrl+C` stops a job and `Esc` returns to the files. The session
+survives a panel close, because it lives as long as the plugin is loaded.
+`Ctrl+Shift+T` opens a full terminal window in the folder for `vim`, `htop` and
+the like. `Ctrl+Shift+C` copies the full path of the selection. The terminal
+icon in the header opens the terminal tab; the copy icon copies a path.
 
 The footer also shows how much room is left on the drive, for example
 `42G free`, so a copy from a card can be sized before it starts.
@@ -164,7 +169,7 @@ and each row shows the path from where you are.
 | `Ctrl+O` | Open with a chosen app |
 | `Ctrl+P` / `Ctrl+Shift+P` | Pin the selection / pin the open folder |
 | `Ctrl+Shift+T` / `Ctrl+Shift+C` | Terminal here / copy path |
-| `Ctrl+Alt+T` | Attach the persistent `tmux` terminal session |
+| `Ctrl+Alt+T` | Open the terminal tab in the panel |
 | Drag a row | Move the file into the folder or place under the pointer |
 | `.` | Show hidden files |
 | `s` | Cycle the sort: name, size, time |

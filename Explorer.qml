@@ -53,7 +53,7 @@ Item {
   readonly property int panelHeight: Style.space(560)
   readonly property int rowHeight: Style.space(30)
   readonly property int placeHeight: Style.space(24)
-  readonly property bool promptVisible: inputMode !== "none" && inputMode !== "openwith"
+  readonly property bool promptVisible: terminalMode || (inputMode !== "none" && inputMode !== "openwith")
 
   // ---- state -------------------------------------------------------------
 
@@ -65,6 +65,7 @@ Item {
 
   function go(path) {
     if (!path) return
+    terminalMode = false
     recentMode = false
     cursor = 0
     query = ""
@@ -339,6 +340,13 @@ Item {
   }
 
   function submitInput() {
+    if (terminalMode) {
+      var cmd = prompt.text
+      prompt.text = ""
+      termRun(cmd)
+      prompt.forceActiveFocus()
+      return
+    }
     var value = prompt.text.trim()
     if (inputMode === "filter") { query = value; rebuild(); endInput(); return }
     if (inputMode === "content") { startContentSearch(value); return }
@@ -350,6 +358,7 @@ Item {
   }
 
   function cancelInput() {
+    if (terminalMode) { closeTerminalTab(); return }
     if (inputMode === "confirm") { resolveConfirm(false); return }
     if (inputMode === "filter") { query = ""; rebuild() }
     endInput()
@@ -508,23 +517,77 @@ Item {
     status = "Terminal opened in " + dir
   }
 
-  // The persistent terminal: one tmux session named omaexplorer, in one window
-  // with a stable app id. A closed window comes back with its scrollback and
-  // the jobs still running in it.
-  function openPersistentTerminal() {
-    var dir = currentPath
-    if (!dir) return
-    if (!tmuxAvailable) {
-      openTerminal()
-      status = "tmux is missing; opened a plain terminal in " + dir
-      return
-    }
-    launcher.command = ["omarchy-launch-or-focus", "omaexplorer-terminal", "--",
-      "omarchy-launch-terminal", "--app-id=omaexplorer-terminal",
-      "--title=OmaExplorer terminal", "--dir=" + dir,
-      "tmux", "new", "-As", "omaexplorer"]
-    launcher.startDetached()
-    status = "Terminal session attached in " + dir
+  // ---- terminal tab ------------------------------------------------------
+
+  function quotePath(p) {
+    return "'" + String(p).replace(/'/g, "'\\''") + "'"
+  }
+
+  // The shell runs under script(1) so it has a pty and prints a prompt; the
+  // process stays alive while the panel is loaded, so closing the panel and
+  // opening it again keeps the same session.
+  function termStart() {
+    if (shellProc.running) return
+    termText = ""
+    termReady = false
+    shellOut.seen = 0
+    shellProc.command = ["script", "-qfc", shellBinary + " -i", "/dev/null"]
+    shellProc.stdinEnabled = true
+    shellProc.running = true
+  }
+
+  function termWrite(text) {
+    if (!shellProc.running) return
+    shellProc.write(text)
+  }
+
+  function termClean(s) {
+    s = s.replace(/\u001b\][^\u0007]*\u0007/g, "")
+    s = s.replace(/\u001b\[[0-9;?]*[ -\/]*[@-~]/g, "")
+    s = s.replace(/\u001b[()][A-Za-z0-9]/g, "")
+    s = s.replace(/\u001b[=>]/g, "")
+    s = s.replace(/\r\n/g, "\n").replace(/\r/g, "")
+    s = s.replace(/[^\n]\u0008/g, "")
+    s = s.replace(/[\u0000-\u0007\u000b-\u001f]/g, "")
+    return s
+  }
+
+  function termAppend(data) {
+    var s = termClean(termText + data)
+    if (s.length > 60000) s = s.slice(s.length - 60000)
+    termText = s
+  }
+
+  function termRun(line) {
+    if (!line) { termWrite("\n"); return }
+    termHistory = [line].concat(termHistory).slice(0, 50)
+    termHistoryIndex = -1
+    termWrite(line + "\n")
+  }
+
+  function termHistoryStep(delta) {
+    if (termHistory.length === 0) return
+    termHistoryIndex = Math.max(-1, Math.min(termHistory.length - 1, termHistoryIndex + delta))
+    prompt.text = termHistoryIndex < 0 ? "" : termHistory[termHistoryIndex]
+  }
+
+  function termInterrupt() {
+    termWrite("\u0003")
+    status = "Interrupt sent"
+  }
+
+  function openTerminalTab() {
+    terminalMode = true
+    freeSpace = ""
+    if (!shellProc.running) termStart()
+    prompt.forceActiveFocus()
+  }
+
+  function closeTerminalTab() {
+    terminalMode = false
+    inputText = ""
+    prompt.text = ""
+    card.forceActiveFocus()
   }
 
   // ---- free space --------------------------------------------------------
@@ -631,7 +694,14 @@ Item {
   property string contentQuery: ""
   property string deepQuery: ""
   property string freeSpace: ""
-  property bool tmuxAvailable: false
+
+  // The terminal is a tab inside the panel: one shell session in a pty.
+  property bool terminalMode: false
+  property bool termReady: false
+  property string termText: ""
+  property var termHistory: []
+  property int termHistoryIndex: -1
+  property string shellBinary: Quickshell.env("SHELL") || "/bin/bash"
 
   function applyContentSearch(text) {
     var found = []
@@ -718,6 +788,8 @@ Item {
       openAt(pendingPath || home)
       pendingPath = ""
       if (pendingMode === "recent") enterRecent()
+    if (pendingMode === "terminal") openTerminalTab()
+      if (pendingMode === "terminal") openTerminalTab()
       pendingMode = ""
       return
     }
@@ -733,6 +805,7 @@ Item {
     openAt(pendingPath || (tabs.length > 0 ? currentPath : home))
     pendingPath = ""
     if (pendingMode === "recent") enterRecent()
+    if (pendingMode === "terminal") openTerminalTab()
     pendingMode = ""
   }
 
@@ -881,7 +954,12 @@ Item {
       return
     }
 
-    if (ctrl && alt && key === Qt.Key_T) { openPersistentTerminal(); event.accepted = true; return }
+    if (ctrl && alt && key === Qt.Key_T) { openTerminalTab(); event.accepted = true; return }
+    if (terminalMode) {
+      if (key === Qt.Key_Escape) { closeTerminalTab(); event.accepted = true; return }
+      if (ctrl && key === Qt.Key_C) { termInterrupt(); event.accepted = true; return }
+      if (key === Qt.Key_Q) { close(); event.accepted = true; return }
+    }
     if (ctrl && shift && key === Qt.Key_F) { startInput("deep", ""); event.accepted = true; return }
     if (ctrl && shift && key === Qt.Key_T) { openTerminal(); event.accepted = true; return }
     if (ctrl && shift && key === Qt.Key_C) { copyPath(); event.accepted = true; return }
@@ -948,6 +1026,7 @@ Item {
     }
     openAt(start || (tabs.length > 0 ? currentPath : home))
     if (mode === "recent") enterRecent()
+    if (mode === "terminal") openTerminalTab()
   }
 
   property string pendingPath: ""
@@ -989,7 +1068,6 @@ Item {
         sessionLoad.command = ["cat", root.sessionFile]
         sessionLoad.running = true
         placesProc.running = true
-        tmuxProc.running = true
       }
     }
   }
@@ -1058,9 +1136,44 @@ Item {
   }
 
   Process {
-    id: tmuxProc
-    command: ["sh", "-c", "command -v tmux >/dev/null"]
-    onExited: function (code) { root.tmuxAvailable = code === 0 }
+    id: shellProc
+    command: ["true"]
+    stdinEnabled: true
+    // A collector that publishes its buffer as it grows, so the transcript
+    // follows the shell live. DataStreamParser is not creatable in QML.
+    stdout: StdioCollector {
+      id: shellOut
+      waitForEnd: false
+      property int seen: 0
+      onDataChanged: {
+        var t = this.text
+        if (t.length < seen) seen = 0
+        if (t.length > seen) {
+          root.termAppend(t.slice(seen))
+          seen = t.length
+        }
+      }
+    }
+    stderr: StdioCollector {
+      waitForEnd: false
+      property int seen: 0
+      onDataChanged: {
+        var t = this.text
+        if (t.length < seen) seen = 0
+        if (t.length > seen) {
+          root.termAppend(t.slice(seen))
+          seen = t.length
+        }
+      }
+    }
+    onStarted: {
+      root.termReady = true
+      if (root.currentPath) root.termWrite("cd " + root.quotePath(root.currentPath) + "\n")
+    }
+    onExited: function (code) {
+      root.termReady = false
+      root.termAppend("\n[shell exited with " + code + "]\n")
+    }
   }
 
   Process {
@@ -1257,7 +1370,7 @@ Item {
               id: termMouse
               anchors.fill: parent
               hoverEnabled: true
-              onClicked: root.openTerminal()
+              onClicked: root.openTerminalTab()
             }
           }
 
@@ -1445,6 +1558,7 @@ Item {
 
           ListView {
             id: list
+            visible: !root.terminalMode
             Layout.fillWidth: true
             Layout.fillHeight: true
             model: root.listRows
@@ -1536,8 +1650,8 @@ Item {
           }
 
           Rectangle {
-            visible: root.previewOn
-            Layout.preferredWidth: root.previewOn ? Style.space(150) : 0
+            visible: root.previewOn && !root.terminalMode
+            Layout.preferredWidth: root.previewOn && !root.terminalMode ? Style.space(150) : 0
             Layout.fillHeight: true
             color: Util.alpha(Commons.Color.background, 0.5)
             radius: Style.space(8)
@@ -1674,6 +1788,85 @@ Item {
           }
         }
 
+        // The terminal, inside the panel. It covers the list and the preview
+        // while it is open, and the prompt bar at the bottom is its input.
+        Rectangle {
+          visible: root.terminalMode
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          color: Util.alpha(Commons.Color.background, 0.55)
+          radius: Style.space(8)
+          border.width: 1
+          border.color: Util.alpha(Commons.Color.popups.border, 0.5)
+          clip: true
+
+          ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: Style.space(8)
+            spacing: Style.space(6)
+
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: Style.space(6)
+
+              Text {
+                text: "\uf120"
+                color: Commons.Color.accent
+                font.family: Style.font.family
+                font.pixelSize: Style.font.caption
+              }
+
+              Text {
+                Layout.fillWidth: true
+                text: "Terminal · " + root.currentPath
+                elide: Text.ElideMiddle
+                color: Util.alpha(Commons.Color.popups.text, 0.7)
+                font.family: Style.font.family
+                font.pixelSize: Style.font.caption
+              }
+
+              Text {
+                text: root.termReady ? "esc closes · ^c stops" : "starting…"
+                color: Util.alpha(Commons.Color.popups.text, 0.4)
+                font.family: Style.font.family
+                font.pixelSize: Style.font.caption
+              }
+            }
+
+            Rectangle {
+              Layout.fillWidth: true
+              Layout.preferredHeight: 1
+              color: Util.alpha(Commons.Color.popups.border, 0.4)
+            }
+
+            Flickable {
+              id: termFlick
+              Layout.fillWidth: true
+              Layout.fillHeight: true
+              clip: true
+              contentWidth: width
+              contentHeight: termArea.paintedHeight
+              boundsBehavior: Flickable.StopAtBounds
+
+              TextEdit {
+                id: termArea
+                width: termFlick.width
+                text: root.termText
+                readOnly: true
+                selectByMouse: true
+                wrapMode: TextEdit.WrapAnywhere
+                textFormat: TextEdit.PlainText
+                color: Util.alpha(Commons.Color.popups.text, 0.85)
+                selectionColor: Util.alpha(Commons.Color.accent, 0.35)
+                font.family: Style.font.family
+                font.pixelSize: Style.font.caption
+              }
+
+              onContentHeightChanged: contentY = Math.max(0, contentHeight - height)
+            }
+          }
+        }
+
         Rectangle {
           Layout.fillWidth: true
           Layout.preferredHeight: 1
@@ -1748,6 +1941,14 @@ Item {
             }
             onAccepted: root.submitInput()
             Keys.onEscapePressed: root.cancelInput()
+            Keys.onUpPressed: if (root.terminalMode) root.termHistoryStep(1)
+            Keys.onDownPressed: if (root.terminalMode) root.termHistoryStep(-1)
+            Keys.onPressed: function (event) {
+              if (root.terminalMode && (event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_C) {
+                root.termInterrupt()
+                event.accepted = true
+              }
+            }
           }
 
           Text {
@@ -1755,7 +1956,8 @@ Item {
             anchors.left: parent.left
             anchors.leftMargin: Style.space(8)
             anchors.verticalCenter: parent.verticalCenter
-            text: root.inputMode === "rename" ? "new name, enter to rename"
+            text: root.terminalMode ? "run a command, enter runs it"
+              : root.inputMode === "rename" ? "new name, enter to rename"
               : root.inputMode === "mkdir" ? "folder name, enter to create"
               : root.inputMode === "content" ? "search content with rg"
               : root.inputMode === "deep" ? "search names in subfolders"
