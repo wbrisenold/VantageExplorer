@@ -26,6 +26,11 @@ and reserves no space: opening it never moves or resizes them.
   Projects, plus every drive mounted under `/run/media`.
 - **Preview in place.** Images, video posters through `ffmpegthumbnailer`,
   text with a head read, and the MIME type for anything else.
+- **Type a path, walk back.** `Ctrl+L` turns the folder path in the footer into
+  an input: type an absolute path, `~/…`, or a name inside this folder, and
+  Return goes there. A typo leaves you where you were and says why.
+  `Alt+Left` and `Alt+Right` step back and forward through the folders you
+  visited; each tab keeps its own trail.
 - **Pick several rows.** `Space` picks the row under the cursor and `Shift+↑`
   or `Shift+↓` widens the range. The header shows how many are picked, and
   copy, cut, trash and drag then act on all of them. `Esc` clears the picks.
@@ -191,6 +196,7 @@ and each row shows the path from where you are.
 | `Ctrl+Alt+T` | Open the terminal tab in the panel |
 | `Ctrl+Alt+A` | Start an agent in this folder in a terminal window |
 | `Space` / `Shift+↑` `Shift+↓` | Pick a row / extend the picked range |
+| `Ctrl+L` / `Alt+Left` `Alt+Right` | Type a path / back and forward |
 | Drag a row | Move the file into the folder or place under the pointer |
 | `.` | Show hidden files |
 | `s` | Cycle the sort: name, size, time |

@@ -96,6 +96,17 @@
       ],
       "file": "docs/automation/tickets/14-multi-select.md",
       "issue": ""
+    },
+    {
+      "id": "15",
+      "title": "Path bar and history",
+      "what": "Ctrl+L edits the footer path, Return tests the folder and opens it, Esc restores it, and Alt+Left/Right walk a per-tab history. No key fires inside a terminal tab.",
+      "acceptance": "- Typed ~/Work opens that folder.\n- Back and forward walk the trail.\n- Terminal tab ignores back and Ctrl+L.\n- `.` still shows hidden rows.\n- `./bin/tpl check` passes.",
+      "blocked_by": [
+        "05"
+      ],
+      "file": "docs/automation/tickets/15-path-bar-and-history.md",
+      "issue": ""
     }
   ],
   "order": [

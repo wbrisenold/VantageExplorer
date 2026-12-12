@@ -55,18 +55,34 @@ Item {
   readonly property int panelHeight: Style.space(560)
   readonly property int rowHeight: Style.space(30)
   readonly property int placeHeight: Style.space(24)
-  readonly property bool promptVisible: terminalMode || (inputMode !== "none" && inputMode !== "openwith")
+  readonly property bool promptVisible: terminalMode || (inputMode !== "none" && inputMode !== "openwith" && inputMode !== "path")
 
   // ---- state -------------------------------------------------------------
 
   function setTab(path) {
     var next = tabs.slice()
-    next[tabIndex] = { path: path, title: Browse.base(path), cursor: 0, query: "" }
+    next[tabIndex] = { path: path, title: Browse.base(path), cursor: 0, query: "", hist: hist, hat: histAt }
     tabs = next
   }
 
+  // ---- history -----------------------------------------------------------
+  // A walk through folders keeps a trail: up and down the tree from the
+  // keyboard (Backspace, places, a typed path) are all steps on it.
+
+  property var hist: []
+  property int histAt: -1
+
   function go(path) {
     if (!path) return
+    if (path === currentPath && histAt >= 0) { refresh(); return }
+    var h = hist.slice(0, histAt + 1)
+    if (h.length === 0 || h[h.length - 1] !== path) h.push(path)
+    hist = h
+    histAt = h.length - 1
+    loadFolder(path)
+  }
+
+  function loadFolder(path) {
     clearPicks()
     termIndex = -1
     recentMode = false
@@ -75,6 +91,20 @@ Item {
     setTab(path)
     saveSession()
     refresh()
+  }
+
+  function back() {
+    if (terminalMode || histAt <= 0) return false
+    histAt = histAt - 1
+    loadFolder(hist[histAt])
+    return true
+  }
+
+  function forward() {
+    if (terminalMode || histAt >= hist.length - 1) return false
+    histAt = histAt + 1
+    loadFolder(hist[histAt])
+    return true
   }
 
   // A row may carry its own full path (Recent), or a name inside the folder
@@ -98,7 +128,9 @@ Item {
       query: query,
       entries: cache ? entries : null,
       rows: cache ? listRows : null,
-      raw: lastListing
+      raw: lastListing,
+      hist: hist,
+      hat: histAt
     }
     tabs = next
   }
@@ -112,6 +144,9 @@ Item {
     recentMode = false
     var tab = tabs[index]
     tabIndex = index
+    var trail = tab.hist && tab.hist.length > 0 ? tab.hist : [tab.path]
+    hist = trail
+    histAt = tab.hat === undefined ? trail.length - 1 : Math.max(0, Math.min(trail.length - 1, tab.hat))
     if (tab.entries) {
       setEntries(tab.entries)
       listRows = tab.rows || []
@@ -130,11 +165,13 @@ Item {
   function openTab(path) {
     if (!path) return
     clearPicks()
+    hist = [path]
+    histAt = 0
     termIndex = -1
     recentMode = false
     saveTabState()
     var next = tabs.slice()
-    next.push({ path: path, title: Browse.base(path), cursor: 0, query: "" })
+    next.push({ path: path, title: Browse.base(path), cursor: 0, query: "", hist: [path], hat: 0 })
     tabs = next
     tabIndex = next.length - 1
     cursor = 0
@@ -505,9 +542,47 @@ Item {
     if (mode === "filter") prompt.selectAll()
   }
 
+  function startPathEdit() {
+    if (terminalMode) return
+    inputMode = "path"
+    pathText.text = currentPath
+    pathText.forceActiveFocus()
+    pathText.selectAll()
+  }
+
+  function resolvePath(text) {
+    var p = text.trim()
+    if (p === "~") return home
+    if (p.indexOf("~/") === 0) return Browse.join(home, p.substring(2))
+    if (p.charAt(0) !== "/") return Browse.join(currentPath, p)
+    return p
+  }
+
+  // The folder is tested before the list is torn down, so a typo leaves the
+  // panel where it was and says why.
+  function submitPath() {
+    var raw = pathText.text.trim()
+    var p = resolvePath(raw)
+    endInput()
+    if (raw === "") return
+    pendingFolder = p
+    pathCheckProc.command = ["sh", "-c", "test -d \"$1\"", "sh", p]
+    pathCheckProc.running = true
+  }
+
+  property string pendingFolder: ""
+
+  function applyPathCheck(code) {
+    var p = pendingFolder
+    pendingFolder = ""
+    if (code !== 0) { status = "No such folder: " + p; return }
+    go(p)
+  }
+
   function endInput() {
     inputMode = "none"
     inputText = ""
+    pathText.text = Qt.binding(function() { return root.currentPath })
     card.forceActiveFocus()
   }
 
@@ -1290,6 +1365,9 @@ Item {
         return
       }
     }
+    if (!terminalMode && ctrl && key === Qt.Key_L) { startPathEdit(); event.accepted = true; return }
+    if (!terminalMode && alt && key === Qt.Key_Left) { back(); event.accepted = true; return }
+    if (!terminalMode && alt && key === Qt.Key_Right) { forward(); event.accepted = true; return }
     if (!terminalMode && key === Qt.Key_Space) { togglePick(); event.accepted = true; return }
     if (!terminalMode && shift && (key === Qt.Key_Down || key === Qt.Key_J)) {
       if (listRows.length > 0) extendPick(Math.min(listRows.length - 1, cursor + 1))
@@ -1650,6 +1728,12 @@ Item {
       if (code !== 0 && code !== 1) root.status = "rg failed (exit " + code + ")"
       if (code === 127) root.status = "ripgrep is not installed"
     }
+  }
+
+  Process {
+    id: pathCheckProc
+    command: ["true"]
+    onExited: function (code) { root.applyPathCheck(code) }
   }
 
   Process {
@@ -2418,13 +2502,28 @@ Item {
             font.pixelSize: Style.font.caption
           }
 
-          Text {
+          TextInput {
+            id: pathText
             Layout.fillWidth: true
             text: root.currentPath
-            elide: Text.ElideLeft
-            color: Util.alpha(Commons.Color.popups.text, 0.6)
+            readOnly: root.inputMode !== "path"
+            clip: true
+            selectByMouse: root.inputMode === "path"
+            color: root.inputMode === "path" ? Commons.Color.popups.text : Util.alpha(Commons.Color.popups.text, 0.6)
+            selectionColor: Util.alpha(Commons.Color.accent, 0.35)
             font.family: Style.font.family
             font.pixelSize: Style.font.caption
+            verticalAlignment: TextInput.AlignVCenter
+            onAccepted: root.submitPath()
+            Keys.onEscapePressed: root.endInput()
+
+            MouseArea {
+              anchors.fill: parent
+              enabled: root.inputMode !== "path"
+              hoverEnabled: true
+              cursorShape: Qt.IBeamCursor
+              onClicked: root.startPathEdit()
+            }
           }
 
           Text {
@@ -2443,7 +2542,7 @@ Item {
             : root.status !== "" ? root.status
             : root.cappedFrom > root.listRows.length ? "showing " + root.listRows.length + " of " + root.cappedFrom + " · type / to narrow"
             : root.terminalMode ? "enter runs · up/down history · ^c stops · esc back to files"
-            : "j/k move · space pick · shift+↑↓ range · drag move · del trash · ^⌥a agent · / find"
+            : "j/k move · space pick · shift+↑↓ · ^l path · ⌥←→ history · del trash · ^⌥a agent"
           elide: Text.ElideRight
           color: root.dragging || root.status !== "" ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.4)
           font.family: Style.font.family
