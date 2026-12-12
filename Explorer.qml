@@ -245,7 +245,7 @@ Item {
     if (!t || !src || t.path === "") { status = "Drop cancelled"; return }
     if (t.path === currentPath || t.path === Browse.parent(src)) { status = name + " is already here"; return }
     if (src === t.path || src.indexOf(t.path + "/") === 0) { status = "Cannot move a folder into itself"; return }
-    moveTo(t.path, src, name)
+    moveTo(t.path, src)
   }
 
   function cancelDrag() {
@@ -258,7 +258,10 @@ Item {
   }
 
   // A move never overwrites: the target is tested first and a clash stops it.
-  function moveTo(dir, src, name) {
+  // The name comes from the source path, not the row: a Recent row carries a
+  // relative path, and joining that onto the target would nest it wrongly.
+  function moveTo(dir, src) {
+    var name = Browse.base(src)
     pendingMoveFrom = src
     pendingMoveTo = Browse.join(dir, name)
     pendingMoveLabel = name + " to " + Browse.base(dir)
@@ -349,6 +352,7 @@ Item {
   // ---- file actions ------------------------------------------------------
 
   function makeFolder(name) {
+    if (recentMode) { status = "Recent is a view; open a folder first"; endInput(); return }
     if (!name || name.indexOf("/") !== -1) { status = "name must not contain /"; endInput(); return }
     var target = Browse.join(currentPath, name)
     for (var i = 0; i < entries.length; i++) {
@@ -380,6 +384,7 @@ Item {
   }
 
   function paste() {
+    if (recentMode) { status = "Recent is a view; open a folder first"; return }
     if (pasteItems.length === 0) { status = "Nothing to paste"; return }
     var targets = []
     var clash = false

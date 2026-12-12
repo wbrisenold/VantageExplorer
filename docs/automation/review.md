@@ -1,5 +1,5 @@
-Explorer.qml:675 medium: colours come from Commons.Color and Style only, but a theme switch while the panel is open was not tested; the bindings should retint and that is unproven.
-docs/automation/tickets/01-working-explorer-panel.md:11 medium: the ticket planned Listing.qml, Places.qml, Tabs.qml, Preview.qml, Search.qml, Actions.qml and OpenWith.qml; the ship is one Explorer.qml plus model/Browse.js. Behaviour is complete, the file split is not.
-Explorer.qml:425 low: only /run/media and /media paths become removable places; no drive was attached, so the mount row, its label and the unplug refresh are untested.
-Explorer.qml:821 low: size and date columns drop out below a width threshold and the name elides in the middle below it; seen in a screenshot, not measured.
-Explorer.qml:173 low: the video poster reuses one /tmp/omaexplorer-thumb.png so nothing accumulates, but two panels would overwrite each other's poster.
+Explorer.qml:263 medium: the drag move took the target name from the row label, so a Recent row (a relative path) would land in a nested folder of the same shape; fixed to take the name from the source path, and the fix was not tried with a real pointer.
+Explorer.qml:354 low: New folder and paste still acted on the last folder while Recent was shown; both now refuse with a status line, and the refusal was not pressed by key.
+BarWidget.qml:9 low: the bar icon calls bar.shell.toggle and owns no state, but the click itself was never pressed; only the same toggle was run from the CLI.
+model/recent.py:64 low: the walk budget is time based, so a slow disk can return fewer than 80 rows; measured at 0.15 s once on this machine.
+Explorer.qml:672 medium: a theme switch while the panel is open is still unproven; the round-1 finding stands.
