@@ -46,8 +46,9 @@ and reserves no space: opening it never moves or resizes them.
 - **Recent view.** Everything opened in any app, plus what changed under your
   home folder in the last week, newest first.
 - **Tabs.** Several folders open at once, each with its own cursor, and a
-  `Terminal` tab beside them. `×` closes a tab, `+` opens the folder on screen
-  in a new one. Tabs shrink as they fill the strip and then scroll sideways;
+  `Terminal` tab beside them. Every tab carries a `×`, or `Ctrl+W` closes the
+  one on screen; closing the last folder tab takes it back to home instead of
+  refusing. `+` opens the folder on screen in a new tab. Tabs shrink as they fill the strip and then scroll sideways;
   the active tab scrolls into view, and the terminal and `+` buttons stay
   pinned at the right edge.
 - **Remembers your place.** The folder and the tabs you had open come back

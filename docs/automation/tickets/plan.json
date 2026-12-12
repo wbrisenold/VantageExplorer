@@ -129,6 +129,17 @@
       ],
       "file": "docs/automation/tickets/17-tab-strip-fit.md",
       "issue": ""
+    },
+    {
+      "id": "18",
+      "title": "Close tabs",
+      "what": "Show the close control on every tab, keep the name readable in narrow tabs, and let the last folder tab close back to home instead of refusing.",
+      "acceptance": "- Inactive tabs show and act on \u00d7.\n- Ctrl+W closes the active tab.\n- The last tab returns home and stays.\n- `./bin/tpl check` passes.",
+      "blocked_by": [
+        "17"
+      ],
+      "file": "docs/automation/tickets/18-close-tabs.md",
+      "issue": ""
     }
   ],
   "order": [

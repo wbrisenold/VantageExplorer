@@ -207,7 +207,9 @@ Item {
   }
 
   function closeTabAt(index) {
-    if (index < 0 || index >= tabs.length || tabs.length === 1) return
+    if (index < 0 || index >= tabs.length) return
+    // The last tab does not leave the panel empty: it goes home.
+    if (tabs.length === 1) { closeTab(); return }
     if (index === tabIndex) { closeTab(); return }
     saveTabState()
     var next = tabs.slice()
@@ -218,7 +220,16 @@ Item {
   }
 
   function closeTab() {
-    if (tabs.length <= 1) return
+    if (tabs.length === 0) return
+    if (tabs.length === 1) {
+      // Nothing else to show, so the panel returns to home in the same tab.
+      if (!home) return
+      clearPicks()
+      hist = [home]
+      histAt = 0
+      loadFolder(home)
+      return
+    }
     recentMode = false
     var next = tabs.slice()
     next.splice(tabIndex, 1)
@@ -2063,6 +2074,8 @@ Item {
                 spacing: Style.space(6)
 
                 Text {
+                  // A narrow tab gives its room to the name and the close button.
+                  visible: parent.width > Style.space(96)
                   text: "\uf07b"
                   color: active ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.45)
                   font.family: Style.font.family
@@ -2081,7 +2094,6 @@ Item {
 
                 Text {
                   id: tabCloseGlyph
-                  visible: root.tabs.length > 1 && (active || tabMouse.containsMouse)
                   text: "×"
                   color: tabClose.containsMouse ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.4)
                   font.family: Style.font.family
@@ -2158,7 +2170,6 @@ Item {
                 }
 
                 Text {
-                  visible: active || termTabMouse.containsMouse
                   text: "×"
                   color: termTabClose.containsMouse ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.4)
                   font.family: Style.font.family
