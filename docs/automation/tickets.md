@@ -184,3 +184,12 @@ button, where the terminal tab takes the whole body below the strip.
 ### Blocked by
 
 - 07
+
+## 09 Tab strip overflow
+
+Follow-up from the round-7 review: many folder tabs push the terminal tab and
+`+` out of the strip. See `docs/automation/tickets/09-tab-strip-overflow.md`.
+
+### Blocked by
+
+- 08
