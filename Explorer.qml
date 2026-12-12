@@ -128,7 +128,7 @@ Item {
   }
 
   function closeTab() {
-    if (tabs.length === 0) return
+    if (tabs.length <= 1) return
     recentMode = false
     var next = tabs.slice()
     next.splice(tabIndex, 1)
@@ -407,7 +407,7 @@ Item {
   function copyToClipboard(cut) {
     var entry = current
     if (!entry) return
-    pasteItems = [Browse.join(currentPath, entry.name)]
+    pasteItems = [rowPath(entry)]
     pasteCut = cut
     status = (cut ? "Cut " : "Copied ") + entry.name
   }
@@ -461,7 +461,7 @@ Item {
   function trashSelected() {
     var entry = current
     if (!entry) return
-    var path = Browse.join(currentPath, entry.name)
+    var path = rowPath(entry)
     runQueue([{ cmd: ["gio", "trash", "--", path], label: "Trash " + entry.name }], "Moved to trash")
   }
 
@@ -971,7 +971,14 @@ Item {
     if (terminalMode) {
       if (key === Qt.Key_Escape) { closeTerminalTab(); event.accepted = true; return }
       if (ctrl && key === Qt.Key_C) { termInterrupt(); event.accepted = true; return }
-      if (key === Qt.Key_Q) { close(); event.accepted = true; return }
+      if (ctrl && key === Qt.Key_Q) { close(); event.accepted = true; return }
+      if (key === Qt.Key_Return || key === Qt.Key_Enter) {
+        // A Return that reaches the card belongs to the command line, never to
+        // the hidden file row. Opening the row would leave the tab.
+        prompt.forceActiveFocus()
+        event.accepted = true
+        return
+      }
     }
     if (ctrl && shift && key === Qt.Key_F) { startInput("deep", ""); event.accepted = true; return }
     if (ctrl && shift && key === Qt.Key_T) { openTerminal(); event.accepted = true; return }
