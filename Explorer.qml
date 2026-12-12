@@ -89,8 +89,10 @@ Item {
   }
 
   function selectTab(index) {
-    if (index < 0 || index >= tabs.length || index === tabIndex) return
+    if (index < 0 || index >= tabs.length) return
+    if (index === tabIndex && !terminalMode) return
     saveTabState()
+    terminalMode = false
     recentMode = false
     tabIndex = index
     cursor = tabs[index].cursor || 0
@@ -101,6 +103,7 @@ Item {
 
   function openTab(path) {
     if (!path) return
+    terminalMode = false
     recentMode = false
     saveTabState()
     var next = tabs.slice()
@@ -111,6 +114,17 @@ Item {
     query = ""
     saveSession()
     refresh()
+  }
+
+  function closeTabAt(index) {
+    if (index < 0 || index >= tabs.length || tabs.length === 1) return
+    if (index === tabIndex) { closeTab(); return }
+    saveTabState()
+    var next = tabs.slice()
+    next.splice(index, 1)
+    tabs = next
+    tabIndex = Math.min(tabIndex, next.length - 1)
+    saveSession()
   }
 
   function closeTab() {
@@ -578,7 +592,6 @@ Item {
 
   function openTerminalTab() {
     terminalMode = true
-    freeSpace = ""
     if (!shellProc.running) termStart()
     prompt.forceActiveFocus()
   }
@@ -1397,6 +1410,7 @@ Item {
           }
 
           Rectangle {
+            visible: !root.terminalMode
             Layout.preferredHeight: Style.space(20)
             Layout.preferredWidth: countLabel.implicitWidth + Style.space(16)
             radius: height / 2
@@ -1426,45 +1440,173 @@ Item {
           color: Util.alpha(Commons.Color.popups.border, 0.6)
         }
 
+        // The tab strip. Folder tabs and the terminal tab sit on one row, with
+        // the terminal as one of them rather than a section of the body.
         RowLayout {
+          id: tabStrip
           Layout.fillWidth: true
-          visible: root.tabs.length > 0
-          spacing: Style.space(4)
+          Layout.preferredHeight: Style.space(32)
+          Layout.topMargin: Style.space(2)
+          spacing: Style.space(2)
+
           Repeater {
             model: root.tabs
             Rectangle {
               required property var modelData
               required property int index
-              Layout.preferredWidth: Math.min(Style.space(150), tabText.implicitWidth + Style.space(20))
-              Layout.preferredHeight: Style.space(22)
-              radius: height / 2
-              color: index === root.tabIndex
-                ? Util.alpha(Commons.Color.accent, 0.22)
-                : Util.alpha(Commons.Color.popups.text, 0.06)
-              border.width: 1
-              border.color: index === root.tabIndex
-                ? Util.alpha(Commons.Color.accent, 0.55)
-                : Util.alpha(Commons.Color.popups.border, 0.5)
-              Text {
-                id: tabText
-                anchors.centerIn: parent
-                width: parent.width - Style.space(12)
-                text: modelData.title
-                elide: Text.ElideMiddle
-                color: index === root.tabIndex ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.65)
-                font.family: Style.font.family
-                font.pixelSize: Style.font.caption
+              readonly property bool active: index === root.tabIndex && !root.terminalMode
+
+              Layout.preferredWidth: Math.min(Style.space(160), Math.max(Style.space(98), tabText.implicitWidth + Style.space(38)))
+              Layout.preferredHeight: Style.space(28)
+              radius: Style.space(5)
+              color: active
+                ? Util.alpha(Commons.Color.accent, 0.16)
+                : tabMouse.containsMouse ? Util.alpha(Commons.Color.popups.text, 0.06) : "transparent"
+
+              Rectangle {
+                visible: active
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: Style.space(6)
+                anchors.rightMargin: Style.space(6)
+                height: 2
+                radius: 1
+                color: Commons.Color.accent
               }
-              MouseArea {
+
+              RowLayout {
                 anchors.fill: parent
+                anchors.leftMargin: Style.space(8)
+                anchors.rightMargin: Style.space(4)
+                spacing: Style.space(6)
+
+                Text {
+                  text: "\uf07b"
+                  color: active ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.45)
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.caption
+                }
+
+                Text {
+                  id: tabText
+                  Layout.fillWidth: true
+                  text: modelData.title
+                  elide: Text.ElideMiddle
+                  color: active ? Commons.Color.popups.text : Util.alpha(Commons.Color.popups.text, 0.6)
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.caption
+                }
+
+                Text {
+                  id: tabCloseGlyph
+                  visible: root.tabs.length > 1 && (active || tabMouse.containsMouse)
+                  text: "×"
+                  color: tabClose.containsMouse ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.4)
+                  font.family: Style.font.family
+                  font.pixelSize: Math.round(Style.font.caption * 0.8)
+
+                  MouseArea {
+                    id: tabClose
+                    anchors.fill: parent
+                    anchors.margins: -Style.space(4)
+                    hoverEnabled: true
+                    onClicked: root.closeTabAt(index)
+                  }
+                }
+              }
+
+              MouseArea {
+                id: tabMouse
+                anchors.fill: parent
+                hoverEnabled: true
                 onClicked: root.selectTab(index)
               }
             }
           }
+
+          // The terminal is a tab, not a section: it takes the whole body.
+          Rectangle {
+            id: termTab
+            Layout.preferredWidth: termTabText.implicitWidth + Style.space(38)
+            Layout.preferredHeight: Style.space(28)
+            radius: Style.space(5)
+            color: root.terminalMode
+              ? Util.alpha(Commons.Color.accent, 0.16)
+              : termTabMouse.containsMouse ? Util.alpha(Commons.Color.popups.text, 0.06) : "transparent"
+
+            Rectangle {
+              visible: root.terminalMode
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.bottom: parent.bottom
+              anchors.leftMargin: Style.space(6)
+              anchors.rightMargin: Style.space(6)
+              height: 2
+              radius: 1
+              color: Commons.Color.accent
+            }
+
+            RowLayout {
+              anchors.fill: parent
+              anchors.leftMargin: Style.space(8)
+              anchors.rightMargin: Style.space(8)
+              spacing: Style.space(6)
+
+              Text {
+                text: "\uf120"
+                color: root.terminalMode ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.45)
+                font.family: Style.font.family
+                font.pixelSize: Style.font.caption
+              }
+
+              Text {
+                id: termTabText
+                Layout.fillWidth: true
+                text: "Terminal"
+                color: root.terminalMode ? Commons.Color.popups.text : Util.alpha(Commons.Color.popups.text, 0.6)
+                font.family: Style.font.family
+                font.pixelSize: Style.font.caption
+              }
+            }
+
+            MouseArea {
+              id: termTabMouse
+              anchors.fill: parent
+              hoverEnabled: true
+              onClicked: root.openTerminalTab()
+            }
+          }
+
+          Rectangle {
+            Layout.preferredWidth: Style.space(24)
+            Layout.preferredHeight: Style.space(24)
+            Layout.alignment: Qt.AlignVCenter
+            radius: Style.space(5)
+            color: plusMouse.containsMouse ? Util.alpha(Commons.Color.accent, 0.2) : "transparent"
+
+            Text {
+              anchors.centerIn: parent
+              text: "\uf067"
+              color: Util.alpha(Commons.Color.popups.text, 0.5)
+              font.family: Style.font.family
+              font.pixelSize: Math.round(Style.font.caption * 0.9)
+            }
+
+            MouseArea {
+              id: plusMouse
+              anchors.fill: parent
+              hoverEnabled: true
+              onClicked: root.openTab(root.currentPath)
+            }
+          }
+
           Item { Layout.fillWidth: true }
         }
 
         RowLayout {
+          id: bodyRow
+          visible: !root.terminalMode
           Layout.fillWidth: true
           Layout.fillHeight: true
           spacing: Style.space(10)
@@ -1560,7 +1702,6 @@ Item {
 
           ListView {
             id: list
-            visible: !root.terminalMode
             Layout.fillWidth: true
             Layout.fillHeight: true
             model: root.listRows
@@ -1652,8 +1793,8 @@ Item {
           }
 
           Rectangle {
-            visible: root.previewOn && !root.terminalMode
-            Layout.preferredWidth: root.previewOn && !root.terminalMode ? Style.space(150) : 0
+            visible: root.previewOn
+            Layout.preferredWidth: root.previewOn ? Style.space(150) : 0
             Layout.fillHeight: true
             color: Util.alpha(Commons.Color.background, 0.5)
             radius: Style.space(8)
@@ -1790,9 +1931,10 @@ Item {
           }
         }
 
-        // The terminal, inside the panel. It covers the list and the preview
-        // while it is open, and the prompt bar at the bottom is its input.
+        // The terminal body. Its tab makes it active, and then it takes the
+        // whole area below the tab strip; the prompt bar is its input line.
         Rectangle {
+          id: termPane
           visible: root.terminalMode
           Layout.fillWidth: true
           Layout.fillHeight: true
@@ -1804,42 +1946,8 @@ Item {
 
           ColumnLayout {
             anchors.fill: parent
-            anchors.margins: Style.space(8)
+            anchors.margins: Style.space(10)
             spacing: Style.space(6)
-
-            RowLayout {
-              Layout.fillWidth: true
-              spacing: Style.space(6)
-
-              Text {
-                text: "\uf120"
-                color: Commons.Color.accent
-                font.family: Style.font.family
-                font.pixelSize: Style.font.caption
-              }
-
-              Text {
-                Layout.fillWidth: true
-                text: "Terminal · " + root.currentPath
-                elide: Text.ElideMiddle
-                color: Util.alpha(Commons.Color.popups.text, 0.7)
-                font.family: Style.font.family
-                font.pixelSize: Style.font.caption
-              }
-
-              Text {
-                text: root.termReady ? "esc closes · ^c stops" : "starting…"
-                color: Util.alpha(Commons.Color.popups.text, 0.4)
-                font.family: Style.font.family
-                font.pixelSize: Style.font.caption
-              }
-            }
-
-            Rectangle {
-              Layout.fillWidth: true
-              Layout.preferredHeight: 1
-              color: Util.alpha(Commons.Color.popups.border, 0.4)
-            }
 
             Flickable {
               id: termFlick

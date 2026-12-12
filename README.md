@@ -32,7 +32,9 @@ and reserves no space: opening it never moves or resizes them.
   survive a shell restart and a plugin update.
 - **Recent view.** Everything opened in any app, plus what changed under your
   home folder in the last week, newest first.
-- **Tabs.** Several folders open at once, each with its own cursor.
+- **Tabs.** Several folders open at once, each with its own cursor, and a
+  `Terminal` tab beside them. `×` closes a tab, `+` opens the folder on screen
+  in a new one.
 - **Remembers your place.** The folder and the tabs you had open come back
   after you close the panel and after a shell restart. The session is
   `~/.local/share/omaexplorer/session.json`.
@@ -41,12 +43,12 @@ and reserves no space: opening it never moves or resizes them.
   a chosen app.
 - **Terminal here, copy path.** One key each, and the terminal has an icon in
   the header.
-- **A terminal tab inside the panel.** `Ctrl+Alt+T` opens a shell in the open
-  folder in place of the list and the preview, with the command line in the
+- **A terminal tab.** The `Terminal` tab in the strip turns the whole body
+  below it into a shell in the open folder, with the command line in the
   prompt bar. The session stays alive while the panel is loaded, so closing
   and opening the panel keeps the shell, its history and its folder. `Esc`
-  goes back to the files. It runs `script(1)` and a normal command line, so a
-  full-screen app such as `vim` or `htop` needs `Ctrl+Shift+T` instead.
+  goes back to the folder tab. It runs `script(1)` and a normal command line,
+  so a full-screen app such as `vim` or `htop` needs `Ctrl+Shift+T` instead.
 - **Free space in the footer.** The room left on the folder's drive, refreshed
   with every listing.
 - **Deep name search.** `Ctrl+Shift+F` finds a name up to four folders down and
@@ -133,10 +135,10 @@ file to open it.
 `Ctrl+O` opens with an app of your choice. Copy first, remove after: a failed
 move leaves the source in place.
 
-**Take the folder with you.** `Ctrl+Alt+T` opens the terminal tab in the
-folder on screen: the list and the preview give way to the shell, and the bar
-at the bottom takes the command. `Enter` runs it, `Up` and `Down` walk the
-history, `Ctrl+C` stops a job and `Esc` returns to the files. The session
+**Take the folder with you.** Click the `Terminal` tab, or press `Ctrl+Alt+T`:
+the whole body below the strip becomes a shell in the folder on screen, and the
+bar at the bottom takes the command. `Enter` runs it, `Up` and `Down` walk the
+history, `Ctrl+C` stops a job and `Esc` returns to the folder tab. The session
 survives a panel close, because it lives as long as the plugin is loaded.
 `Ctrl+Shift+T` opens a full terminal window in the folder for `vim`, `htop` and
 the like. `Ctrl+Shift+C` copies the full path of the selection. The terminal
