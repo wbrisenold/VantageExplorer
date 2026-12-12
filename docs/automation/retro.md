@@ -1,7 +1,7 @@
-Went well: the panel is now checked against the thing it broke before, not just against its own IPC. The reserved area and the tiled window size showed the 636-pixel reservation in one command, and `hyprctl layers` showed the panel as a layer surface at 560 by 560, which is the evidence the user asked for.
+Went well: the harness answered every case the ticket named in one round: a folder written on close, the same folder restored by a second process (the restart case), a deleted folder falling back to home, a payload path still winning, and two tabs coming back with the right active one.
 
-Went badly: six change requests arrived and were coded directly, with no `./bin/tpl concern` first. The repo rule says to record the concern and take one flow before planning or coding, and that was skipped until the user asked why. The first panel also shipped with a reservation that squeezed the workspace, because the check was "does it open" and not "what does it do to the layout".
+Went badly: the first stale-path run looked wrong (it opened a subfolder with one row), and I nearly wrote that down as a bug. It was a race: the previous harness process was still alive and wrote the shared out.json after the new run read it. Re-running with the home, session path and tab list in the dump showed the real result.
 
-Cause: I treated each message as a small fix and reached for the editor, and I trusted an open panel as a working panel.
+Cause: one shared output file for several short-lived processes, with no wait for the process to exit.
 
-Conversion: two rules for this repo. One, a message that reports a bug or asks for a change gets `./bin/tpl concern "<the text>"` before any edit, and the printed flow is followed. Two, after any change to a layer-shell window, read `hyprctl monitors` reserved area and a tiled window's size before saying it is done, because a panel that opens can still move the workspace under it. Both are recorded here; the gate cannot see either one.
+Conversion: give each harness run its own output file, or wait for the process to exit before reading, because a killed timer does not prove the process is gone. Also put the values the check depends on into the dump, not only the one value under test.
