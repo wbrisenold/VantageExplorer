@@ -33,7 +33,7 @@ Item {
   property var recentRows: []
   readonly property string pluginDir: Qt.resolvedUrl(".").toString().replace(/^file:\/\//, "").replace(/\/$/, "")
 
-  // none | filter | content | rename | mkdir | confirm | openwith
+  // none | filter | content | rename | mkdir | confirm | openwith | agents
   property string inputMode: "none"
   property string inputText: ""
   property string status: ""
@@ -46,6 +46,8 @@ Item {
   property bool pasteCut: false
   property var openWith: []
   property int openWithCursor: 0
+  property var agents: []
+  property string agentDefault: "codex"
 
   readonly property string currentPath: (tabIndex >= 0 && tabIndex < tabs.length) ? tabs[tabIndex].path : home
   readonly property var current: (cursor >= 0 && cursor < listRows.length) ? listRows[cursor] : null
@@ -410,6 +412,7 @@ Item {
     if (inputMode === "filter") { query = value; rebuild(); endInput(); return }
     if (inputMode === "content") { startContentSearch(value); return }
     if (inputMode === "deep") { startDeepSearch(value); return }
+    if (inputMode === "agents") { launchAgent(value); return }
     if (inputMode === "mkdir") { makeFolder(value); return }
     if (inputMode === "rename") { renameTo(value); return }
     if (inputMode === "confirm") { resolveConfirm(value.toLowerCase() === "y" || value.toLowerCase() === "yes"); return }
@@ -816,6 +819,53 @@ Item {
     endInput()
   }
 
+  // ---- agents ------------------------------------------------------------
+  // Agent CLIs are full-screen programs, so they start in a real terminal
+  // window in this folder, not in the line-based tab inside the panel.
+
+  function openAgents() {
+    if (!currentPath) return
+    agentsProc.command = ["bash", "-lc", "export PATH=\"$HOME/.local/bin:$HOME/.opencode/bin:$HOME/.local/share/omarchy/agent-accounts/bin:$PATH\"; for a in claude codex freebuff opencode aider gemini cursor-agent; do p=$(command -v \"$a\") && printf '%s\t%s\n' \"$a\" \"$p\"; done"]
+    agentsProc.running = true
+    startInput("agents", agentDefault)
+  }
+
+  function applyAgents(text) {
+    agents = []
+    var lines = text.split("\n")
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i] === "") continue
+      var parts = lines[i].split("\t")
+      if (parts.length < 2) continue
+      agents.push({ name: parts[0], path: parts[1] })
+    }
+    if (agents.length === 0) { status = "No agent command on PATH"; return }
+    if (inputMode === "agents" && prompt.text === agentDefault) {
+      agentDefault = agents[0].name
+      prompt.text = agentDefault
+      prompt.cursorPosition = prompt.text.length
+    }
+  }
+
+  function agentArgv(name) {
+    var cmd = (name || "").trim()
+    if (cmd === "") cmd = agentDefault
+    if (cmd === "") return []
+    for (var i = 0; i < agents.length; i++) {
+      if (agents[i].name === cmd) { cmd = agents[i].path; break }
+    }
+    return ["omarchy-launch-terminal", "--dir=" + currentPath, cmd]
+  }
+
+  function launchAgent(name) {
+    var argv = agentArgv(name)
+    if (argv.length === 0) { status = "Name an agent, for example codex"; return }
+    launcher.command = argv
+    launcher.startDetached()
+    status = Browse.base(argv[argv.length - 1]) + " started in " + currentPath
+    endInput()
+  }
+
   // ---- content search ----------------------------------------------------
 
   function startContentSearch(value) {
@@ -1109,6 +1159,7 @@ Item {
     }
 
     if (ctrl && alt && key === Qt.Key_T) { openTerminalTab(); event.accepted = true; return }
+    if (ctrl && alt && key === Qt.Key_A) { openAgents(); event.accepted = true; return }
     if (terminalMode) {
       if (key === Qt.Key_Escape) { closeTerminalTab(); event.accepted = true; return }
       if (ctrl && key === Qt.Key_C) { termInterrupt(); event.accepted = true; return }
@@ -1205,6 +1256,7 @@ Item {
     opened = false
     flushSession()
     openWith = []
+    agents = []
     if (inputMode !== "none") endInput()
   }
 
@@ -1427,6 +1479,14 @@ Item {
     command: ["true"]
     stdout: StdioCollector {
       onStreamFinished: preview.text = this.text.trim()
+    }
+  }
+
+  Process {
+    id: agentsProc
+    command: ["true"]
+    stdout: StdioCollector {
+      onStreamFinished: root.applyAgents(this.text)
     }
   }
 
@@ -2242,7 +2302,7 @@ Item {
             : root.status !== "" ? root.status
             : root.cappedFrom > root.listRows.length ? "showing " + root.listRows.length + " of " + root.cappedFrom + " · type / to narrow"
             : root.terminalMode ? "enter runs · up/down history · ^c stops · esc back to files"
-            : "j/k move · enter open · drag move · ^p pin · / find · ^f content · del trash"
+            : "j/k move · enter open · drag move · ^p pin · / find · del trash · ^⌥a agent"
           elide: Text.ElideRight
           color: root.dragging || root.status !== "" ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.4)
           font.family: Style.font.family
@@ -2330,42 +2390,44 @@ Item {
         }
       }
 
-      // open-with chooser
-      Column {
-        visible: root.inputMode === "openwith" && root.openWith.length > 0
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.margins: Style.space(14)
-        width: Math.min(Style.space(260), parent.width - Style.space(28))
-        spacing: Style.space(2)
-        Repeater {
-          model: root.openWith
-          Rectangle {
-            required property var modelData
-            required property int index
-            width: parent.width
-            height: Style.space(26)
-            radius: Style.space(4)
-            color: index === root.openWithCursor ? Util.alpha(Commons.Color.accent, 0.3) : Util.alpha(Commons.Color.background, 0.95)
-            Text {
-              anchors.fill: parent
-              anchors.leftMargin: Style.space(8)
-              verticalAlignment: Text.AlignVCenter
-              text: modelData.name
-              elide: Text.ElideRight
-              color: Commons.Color.popups.text
-              font.family: Style.font.family
-              font.pixelSize: Style.font.caption
-            }
-            MouseArea {
-              anchors.fill: parent
-              onClicked: { root.openWithCursor = index; root.launchOpenWith() }
+    }
+
+        // open-with chooser
+        Column {
+          visible: root.inputMode === "openwith" && root.openWith.length > 0
+          anchors.right: parent.right
+          anchors.bottom: parent.bottom
+          anchors.margins: Style.space(14)
+          width: Math.min(Style.space(260), parent.width - Style.space(28))
+          spacing: Style.space(2)
+          Repeater {
+            model: root.openWith
+            Rectangle {
+              required property var modelData
+              required property int index
+              width: parent.width
+              height: Style.space(26)
+              radius: Style.space(4)
+              color: index === root.openWithCursor ? Util.alpha(Commons.Color.accent, 0.3) : Util.alpha(Commons.Color.background, 0.95)
+              Text {
+                anchors.fill: parent
+                anchors.leftMargin: Style.space(8)
+                verticalAlignment: Text.AlignVCenter
+                text: modelData.name
+                elide: Text.ElideRight
+                color: Commons.Color.popups.text
+                font.family: Style.font.family
+                font.pixelSize: Style.font.caption
+              }
+              MouseArea {
+                anchors.fill: parent
+                onClicked: { root.openWithCursor = index; root.launchOpenWith() }
+              }
             }
           }
         }
-      }
+
     }
-  }
 
   ShellIpc {
     target: "wbrisenold.vantageexplorer"

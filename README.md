@@ -44,6 +44,11 @@ and reserves no space: opening it never moves or resizes them.
   footer; type more to narrow it.
 - **File actions.** New folder, rename, copy, cut, paste, trash, and open with
   a chosen app.
+- **Agent here.** `Ctrl+Alt+A` starts an agent CLI in the folder on screen, in
+  a terminal window: `codex`, `freebuff`, `opencode`, `claude`, `aider` or
+  `gemini`, whichever is installed. Type another name in the prompt to start
+  that one instead. Agents need a real terminal, so they do not run in the
+  line-based tab inside the panel.
 - **Terminal here, copy path.** One key each, and the terminal has an icon in
   the header.
 - **A terminal tab per folder.** Opening the terminal adds a tab with its own
@@ -181,6 +186,7 @@ and each row shows the path from where you are.
 | `Ctrl+P` / `Ctrl+Shift+P` | Pin the selection / pin the open folder |
 | `Ctrl+Shift+T` / `Ctrl+Shift+C` | Terminal here / copy path |
 | `Ctrl+Alt+T` | Open the terminal tab in the panel |
+| `Ctrl+Alt+A` | Start an agent in this folder in a terminal window |
 | Drag a row | Move the file into the folder or place under the pointer |
 | `.` | Show hidden files |
 | `s` | Cycle the sort: name, size, time |

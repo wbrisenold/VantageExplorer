@@ -74,6 +74,17 @@
       ],
       "file": "docs/automation/tickets/12-scroll-and-tabs-perf.md",
       "issue": ""
+    },
+    {
+      "id": "13",
+      "title": "Agent here",
+      "what": "Ctrl+Alt+A opens the prompt with the first installed agent CLI filled in and starts it in the folder on screen in a real terminal window, because the panel terminal is line-based.",
+      "acceptance": "- The prompt shows the agent name.\n- The argv is the launcher, the folder and the resolved path.\n- opencode resolves through ~/.opencode/bin.\n- `./bin/tpl check` passes.",
+      "blocked_by": [
+        "08"
+      ],
+      "file": "docs/automation/tickets/13-agent-here.md",
+      "issue": ""
     }
   ],
   "order": [
