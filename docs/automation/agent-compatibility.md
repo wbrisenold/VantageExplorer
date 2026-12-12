@@ -170,4 +170,4 @@ the model's window; it preserves the facts that must survive a new context.
 Browser automation is useful for web projects and is never required here. If a
 harness has a browser tool, use it for web verification and say which tool ran.
 A non-web project does not install a browser, Chrome DevTools MCP or a network
-service to satisfy this template.
+service to satisfy this repository.

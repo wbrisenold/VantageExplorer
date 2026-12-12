@@ -1,7 +1,7 @@
 # Issue tracker: GitHub
 
 Issues and specifications for this repository live as GitHub issues in
-`wbrisenold/agent-engineering-template`. Use the `gh` CLI.
+`wbrisenold/OmaExplorer`. Use the `gh` CLI.
 
 ## Conventions
 
@@ -20,9 +20,9 @@ Issues and specifications for this repository live as GitHub issues in
 Infer the repository from `git remote -v`. Before the first `gh issue create`
 of a session, confirm the target with `gh repo view --json nameWithOwner`.
 
-New repositories made from this template must run `scripts/init-repo.sh` and
-the `setup-matt-pocock-skills` skill once so their tracker, labels and docs
-point at themselves, not at the template.
+The initialize flow runs `scripts/init-repo.sh` and the
+`setup-matt-pocock-skills` skill once, so the tracker, labels and docs point at
+this repository.
 
 ## Pull requests as a triage surface
 

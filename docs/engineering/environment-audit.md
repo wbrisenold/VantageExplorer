@@ -1,6 +1,6 @@
 # Environment audit
 
-Read-only audit of the machine that built and validated this template.
+Read-only audit of the machine that built and validated this repository.
 
 ## System
 

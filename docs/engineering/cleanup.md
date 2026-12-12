@@ -30,7 +30,7 @@ cleanup during a download or a build.
 ## RepoClean
 
 `repoclean --path . --report --findings` lists candidates with reasons. Read the
-report; do not pass `--confirm` in this template. Apply only changes you have
+report; do not pass `--confirm` in this repository. Apply only changes you have
 verified are ignored by Git and are not warm caches. If RepoClean reports every
 file as untracked, check `git config --get extensions.worktreeConfig`; its Go
 Git reader cannot open a checkout with that option set.

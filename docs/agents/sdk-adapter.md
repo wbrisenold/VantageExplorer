@@ -150,7 +150,7 @@ The SDK confirms the template's boundary:
 
 ## Verification
 
-An SDK adapter is not verified by this template. To verify one:
+An SDK adapter is not verified by this repository. To verify one:
 
 1. Run `./bin/tpl role check` and `./bin/tpl capabilities` against the same
    checkout.

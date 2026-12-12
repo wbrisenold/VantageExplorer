@@ -104,7 +104,7 @@ runtime is copied or executed.
 ## Excluded or deferred
 
 - **Runtime agents and orchestration code.** They depend on Freebuff's
-  TypeScript runtime, `spawn_agents` and model routing. This template stays
+  TypeScript runtime, `spawn_agents` and model routing. This repository stays
   Markdown plus shell. The SDK is documented as an optional adapter, not
   vendored or required.
 - **Model-specific definitions.** Equivalent agents were consolidated. The

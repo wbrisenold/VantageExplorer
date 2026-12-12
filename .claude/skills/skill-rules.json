@@ -1,6 +1,6 @@
 {
   "version": "2.0",
-  "description": "Skill activation triggers for this template. Names refer to skills in .agents/skills or .agents/custom-skills.",
+  "description": "Skill activation triggers for this repository. Names refer to skills in .agents/skills or .agents/custom-skills.",
   "settings": {
     "skill_activation_mode": "disabled",
     "conservativeness": "balanced"

@@ -4,7 +4,7 @@ As of 2026-12-11. This is a documentary comparison of living docs, not a
 hands-on benchmark. Symbols: **Yes**, **Partial**, **No**. No single template
 wins on every row.
 
-| Capability | This template | Codex | Claude Code | Copilot | Cursor | Gemini CLI | Aider | Spec Kit | BMAD |
+| Capability | This repository | Codex | Claude Code | Copilot | Cursor | Gemini CLI | Aider | Spec Kit | BMAD |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Canonical instructions + adapters | AGENTS.md + 7 pointers | AGENTS.md | CLAUDE.md; AGENTS.md fallback | repo/path instructions; AGENTS | .cursor/rules; AGENTS | GEMINI.md; AGENTS config | CONVENTIONS.md via `--read` | 40+ integrations | installer + skills |
 | First good task path | Pilot + init + gate | `/init` | `/init`; imports | drop-in file | drop-in rule | context file | one file + flag | CLI + constitution | npx installer |

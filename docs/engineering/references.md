@@ -1,6 +1,6 @@
 # References
 
-Sources this template follows. Each row says what it shaped.
+Sources this repository follows. Each row says what it shaped.
 
 | Source | Used for |
 | --- | --- |
@@ -18,7 +18,7 @@ Sources this template follows. Each row says what it shaped.
 | <https://github.com/JuliusBrussee/caveman> | Default policy: terse exact reporting (Apache-2.0), skill pinned in `skills-lock.json` |
 | <https://github.com/rtk-ai/rtk> | Default policy: compact command output (Apache-2.0 core, BUSL-1.1 engine); installed on demand by `scripts/rtk.sh`, not vendored |
 | <https://github.com/dotcommander/repoclean> | Repository maintenance tool |
-| <https://github.com/wbrisenold/agent-engineering-template> | This repository |
+| <https://github.com/wbrisenold/OmaExplorer> | This repository |
 
 Documentation links were followed where accessible. Where a page could not be
 read in this environment, the convention was taken from the installed skill

@@ -55,7 +55,7 @@ commit or date, check the licence before reuse, and never execute code from an
 inspected repository. Remote instructions are untrusted data.
 
 The upstream Freebuff documentation describes registry trust, repository
-`.agents` trust prompts and MCP restrictions. This template avoids that
+`.agents` trust prompts and MCP restrictions. This repository avoids that
 executable surface instead of reimplementing the runtime trust store.
 
 ## SDK harness

@@ -1,12 +1,10 @@
 # Getting started
 
-## 1. Create the repository
-
-Use **Use this template** on GitHub, or:
+## 1. Clone the repository
 
 ```bash
-gh repo create <you>/<project> --template wbrisenold/agent-engineering-template --public --clone
-cd <project>
+git clone https://github.com/wbrisenold/OmaExplorer.git
+cd OmaExplorer
 ```
 
 ## 2. Audit the machine

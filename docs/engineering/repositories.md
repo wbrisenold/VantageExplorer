@@ -5,7 +5,7 @@ copy; update this table when a repository is added, moved or archived.
 
 | Repository | Kind | Purpose | Remote | Canonical path | Entry points |
 | --- | --- | --- | --- | --- | --- |
-| agent-engineering-template | home | Standards, skills, scripts | github.com/wbrisenold/agent-engineering-template | `~/Work/agent-engineering-template` | `./bin/tpl check` |
+| OmaExplorer | managed | Project repository | github.com/wbrisenold/OmaExplorer | `~/.freebuff/worktrees/42e7b31a/cce0b102f33feabc46c9cc7d4d072cbdd7b18aeb12e89947` | `./bin/tpl check` |
 
 Kinds: **managed** (we develop it), **reference** (read-only research),
 **shared** (consumed by several projects).

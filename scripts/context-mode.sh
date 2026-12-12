@@ -10,7 +10,7 @@ set -uo pipefail
 
 home=${HOME:?HOME must be set}
 agents_dir=${CONTEXT_MODE_AGENTS_DIR:-$home/.agents}
-state_dir=${CONTEXT_MODE_STATE_DIR:-${XDG_STATE_HOME:-$home/.local/state}/agent-engineering-template}
+state_dir=${CONTEXT_MODE_STATE_DIR:-${XDG_STATE_HOME:-$home/.local/state}/OmaExplorer}
 manifest=$state_dir/context-mode-owned.json
 default_bin=$home/.local/bin/context-mode
 hook_adapter=claude-code

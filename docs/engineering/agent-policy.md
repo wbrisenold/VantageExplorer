@@ -69,7 +69,7 @@ status` reports it; ask once per session.
 RTK is a CLI proxy that compresses command output before the agent reads it
 (Apache-2.0 core, BUSL-1.1 engine, <https://github.com/rtk-ai/rtk>). It passes
 exit codes through and falls back to raw output when a filter fails. It is not
-vendored here; this template installs it when it is missing.
+vendored here; this repository installs it when it is missing.
 
 - Install at session start: run `scripts/rtk.sh ensure` before the first
   verification command. The script uses `brew install rtk` or

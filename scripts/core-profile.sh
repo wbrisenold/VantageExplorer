@@ -249,8 +249,8 @@ replace("README.md", "secrets and eval isolation", "secrets and trust")
 drop_paragraph("README.md", "They are part of the scaffold, not a menu.")
 replace_paragraph(
     "README.md",
-    "This template adapts engineering ideas from",
-    "This template adapts engineering ideas from\n"
+    "This repository adapts engineering ideas from",
+    "This repository adapts engineering ideas from\n"
     "[Freebuff](https://github.com/CodebuffAI/freebuff) (Apache-2.0, Copyright\n"
     "CodebuffAI). The 26 Matt Pocock skills are MIT, Ponytail is MIT and Caveman\n"
     "is Apache-2.0. The full credit and licence record is in\n"

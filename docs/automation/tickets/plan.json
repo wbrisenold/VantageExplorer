@@ -1,0 +1,31 @@
+{
+  "tickets": [
+    {
+      "id": "01",
+      "title": "Working explorer panel",
+      "what": "The whole first-pass panel from `docs/automation/spec.md`:\n\n- `manifest.json` (id `wbrisenold.omaexplorer`, kind `panel`, `keepLoaded`).\n- `Explorer.qml`: the entry `Item` with `opened`, `open(payloadJson)`,\n  `close()`, a right-edge floating window with exclusive keyboard focus, and\n  the theme surface from `Commons.Color`, `Style` and `Border`.\n- `Listing.qml` and `Listing.js`: asynchronous directory listing with a\n  `Process`, folders first, natural sort, hidden toggle, size and time.\n- `Places.qml`: home, downloads, pictures, project folder, and mounts read from\n  `/proc/self/mounts`, with `/run/media` marked as removable.\n- `Tabs.qml`: tabs per folder with their own cursor and filter.\n- `Preview.qml`: image, video poster through `ffmpegthumbnailer`, text head, and\n  the fallback card.\n- `Search.qml`: name filter and `rg` content search with the missing-`rg` note.\n- `Actions.qml`: new folder, rename, copy, cut, paste, trash through\n  `gio trash`, copy-then-remove moves, no silent overwrite.\n- `OpenWith.qml`: `.desktop` candidates by MIME type, opened with `gio launch`.\n- `ShellIpc` target for `state`, `open` and `close`.\n- `README.md`, `LICENSE` and a short `AGENTS.md` pointer.\n\nVerify on this machine: `omarchy plugin validate .` exits 0,\n`omarchy-shell shell rescanPlugins` loads it without a QML error, and\n`omarchy-shell shell toggle wbrisenold.omaexplorer` opens and hides it.",
+      "acceptance": "- `omarchy plugin validate .` exits 0.\n- `omarchy-shell shell toggle wbrisenold.omaexplorer` opens the panel and a\n  second call hides it; `omarchy-shell shell call wbrisenold.omaexplorer\n  state` answers `open` or `closed`.\n- The shell log shows no QML error after the summon.\n- A 500-entry folder lists in under 200 ms.\n- A theme switch retints the open panel without a restart.\n- Preview shows a JPEG, an MP4 poster and a text file.\n- Copying 10 files reports progress and a result, and the files are there.\n- `gio trash` on a test file moves it to the trash and the listing drops it.\n- Content search finds a known string, and says `rg` is missing when it is.\n- A drive mounted under `/run/media/<user>/<label>` appears under Places.\n- `./bin/tpl check` passes.",
+      "blocked_by": [],
+      "file": "/home/ken/.freebuff/worktrees/42e7b31a/cce0b102f33feabc46c9cc7d4d072cbdd7b18aeb12e89947/docs/automation/tickets/01-working-explorer-panel.md",
+      "issue": ""
+    },
+    {
+      "id": "02",
+      "title": "Panel settings and sort order",
+      "what": "A manifest `settings` block for the panel: width, default sort, hidden files,\nand preview on or off, read from the shell settings UI. Sort order cycles by\nkey. The settings are read once on open and on `reloadConfig`.",
+      "acceptance": "- The four settings appear in the shell settings UI for the plugin.\n- A width change applies on the next open.\n- The sort key cycles and survives a reopen.",
+      "blocked_by": [
+        "01"
+      ],
+      "file": "/home/ken/.freebuff/worktrees/42e7b31a/cce0b102f33feabc46c9cc7d4d072cbdd7b18aeb12e89947/docs/automation/tickets/02-panel-settings-and-sort-order.md",
+      "issue": ""
+    }
+  ],
+  "order": [
+    "01",
+    "02"
+  ],
+  "frontier": [
+    "01"
+  ]
+}

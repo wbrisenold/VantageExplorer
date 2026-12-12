@@ -1,6 +1,6 @@
 # Third-party notices
 
-This template vendors upstream skills under `.agents/skills/`. Their pins and
+This repository vendors upstream skills under `.agents/skills/`. Their pins and
 licences are recorded below; full licence texts are in `licenses/`.
 
 ## Ponytail
@@ -83,7 +83,7 @@ BUSL-1.1. See <https://github.com/rtk-ai/rtk>.
   upstream file is relicensed under MIT. The template only writes JSON entries
   in `~/.agents/`.
 - Limits: Elastic-2.0 restricts providing the software to others as a hosted
-  or managed service. Installing and using it locally is what this template
+  or managed service. Installing and using it locally is what this repository
   does. Do not copy its source into this repository.
 - See `docs/adr/0003-context-mode-as-context-engine.md` and
   `docs/agents/context-mode.md`.

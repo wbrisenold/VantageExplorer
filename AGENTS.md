@@ -292,7 +292,7 @@ Never push or merge from that loop.
 - Update skills deliberately: `scripts/skills.sh update`, then commit the lock.
 - Never edit installed `SKILL.md` files; put local policy in this file or in
   `.agents/custom-skills/`.
-- Template status and outstanding requirements:
+- Repository status and outstanding requirements:
   `docs/engineering/validation.md`.
 - Upstream agent concepts and their decisions:
   `docs/agents/upstream-capabilities.md`.

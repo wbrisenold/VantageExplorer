@@ -79,7 +79,7 @@ trend.
 rubric above. Give it the task, diff, check output and summary; do not give it
 the harness name. It returns JSON scores and two named findings.
 
-The upstream source is Freebuff BuffBench (Apache-2.0). This template keeps the
+The upstream source is Freebuff BuffBench (Apache-2.0). This repository keeps the
 useful ideas (runners, deterministic checks, judge rubric, trace review) without
 the TypeScript runtime, sandbox service or provider dependency.
 
@@ -110,7 +110,7 @@ These runs are a starting line, not a broad benchmark.
 - A model judge is subjective; it never replaces the check.
 - Do not run untrusted agents with credentials or network access. Use a
   disposable workspace and no secrets.
-- No model ran in this template's CI. CI tests the runner with a stub agent.
+- No model ran in this repository's CI. CI tests the runner with a stub agent.
 - The suite has five scenarios. The original three are one-line fixes. A fresh
   Freebuff CLI 0.2.38 session (model DeepSeek V4.1 Flash Efficient, key
   `m-61c26317cc`) passed 3/3, a fresh Desktop subagent passed the multi-file

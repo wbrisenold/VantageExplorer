@@ -26,4 +26,4 @@ body:
       label: Scope
       options:
         - label: I can test this change
-        - label: This affects the template itself, not a project
+        - label: This affects this repository, not a project

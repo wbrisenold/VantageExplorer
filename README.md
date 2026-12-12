@@ -1,4 +1,4 @@
-# Agent Engineering Template
+# OmaExplorer
 
 A reusable, local-first template for building software with AI coding agents.
 It gives every new project the same agent instructions, engineering skills,
@@ -6,7 +6,7 @@ build commands, quality gate, issue workflow and maintenance scripts. It is
 model-independent: `AGENTS.md` is canonical and short adapters point to it for
 the supported harnesses.
 
-- **Repository:** <https://github.com/wbrisenold/agent-engineering-template>
+- **Repository:** <https://github.com/wbrisenold/OmaExplorer>
 - **Licence:** MIT
 - **Status:** public template. The full scaffold is the default; the core
   profile is an explicit trim. Community support runs through GitHub
@@ -35,7 +35,7 @@ same intensive Grill still applies.
 ## Why
 
 Agents repeat the same setup work in every repository, and each repository
-drifts. This template makes the setup explicit, versioned and verifiable:
+drifts. This repository makes the setup explicit, versioned and verifiable:
 one instruction file, one command interface, one quality gate, one issue
 workflow.
 
@@ -124,24 +124,20 @@ The commands are explained in [docs/agents/pilot.md](docs/agents/pilot.md).
 There is no second fast route; the work and the gate are the same for a
 beginner and an experienced user.
 
-## Create a project from it
+## Run it
 
-1. GitHub → **Use this template** → **Create a new repository**.
-2. Clone the new repository into its canonical path.
-3. Start an agent and say: **initialize this repository**.
-4. The agent runs `scripts/init-repo.sh`, then follows the
-   `setup-matt-pocock-skills` skill once to complete the tracker, the five
-   triage labels and the domain docs. It runs `./bin/tpl check` last.
-
-Initialization is idempotent; running it twice changes nothing that exists.
+1. Clone this repository into its canonical path.
+2. Run `./bin/tpl bootstrap` once for prerequisites.
+3. Start an agent with `AGENTS.md` as its instructions. Run
+   `./bin/tpl check` for the quality gate.
 The first milestone is a clean Pilot start and Grill. Adoption proof is one
 checked change in an outside user's repository, not a star count or a release.
 
 ## Community support
 
-Use [GitHub Discussions](https://github.com/wbrisenold/agent-engineering-template/discussions)
+Use [GitHub Discussions](https://github.com/wbrisenold/OmaExplorer/discussions)
 for questions, ideas and show-and-tell. Use
-[GitHub Issues](https://github.com/wbrisenold/agent-engineering-template/issues)
+[GitHub Issues](https://github.com/wbrisenold/OmaExplorer/issues)
 for a bug or a concrete request. This is community support with no response
 promise. Report a security problem through [SECURITY.md](SECURITY.md), not a
 public issue. There is no release tag and no 1.0 claim; the GitHub template is
@@ -306,7 +302,7 @@ not run the checkout's installer. It does not create
 
 ## Credits and support
 
-This template adapts engineering ideas from
+This repository adapts engineering ideas from
 [Freebuff](https://github.com/CodebuffAI/freebuff), including its agents,
 docs, evals, runtime and tmux helpers. The Codebuff SDK informed the extra
 adapter contract. Freebuff and the SDK are Apache-2.0, Copyright CodebuffAI.
@@ -363,7 +359,7 @@ when a clean build is genuinely required. Containers are not used.
 
 ## Home repo and child repositories
 
-The template can be the control repository for several projects: it records
+This repository can be the control repository for several projects: it records
 each repository's purpose, remote and canonical path in
 `docs/engineering/repositories.md`. Projects stay independent repositories;
 nothing becomes one large monorepo. See ADR-0002.
@@ -389,10 +385,10 @@ native GitHub runners, without containers.
 shows what else is reclaimable; deletion needs `--apply` and a named target.
 Warm caches are protected by default. See `docs/engineering/cleanup.md`.
 
-## Update the template and skills
+## Update this repository and skills
 
 - Skills: `scripts/skills.sh update`, review the lock diff, commit.
-- Template docs and scripts: change them here, run `./bin/tpl check`, update
+- Repository docs and scripts: change them here, run `./bin/tpl check`, update
   `docs/engineering/validation.md`, push.
-- Projects update by merging `main` from this template or re-running the
+- Projects update by merging `main` from this repository or re-running the
   documented steps in `docs/getting-started.md`.

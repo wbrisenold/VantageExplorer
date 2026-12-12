@@ -12,7 +12,7 @@ A normal chatbot gives you text. An agent can read your files, run commands,
 change code and check its own work. You still decide what to build and when to
 accept the result.
 
-The agent is only as good as its instructions. This template ships the
+The agent is only as good as its instructions. This repository ships the
 instructions, so you do not have to write them.
 
 ## 1. Install Freebuff
@@ -26,29 +26,17 @@ choice because it needs no API key and no payment.
 
 Install it the normal way for your system, then open it once.
 
-## 2. Make your own repository
+## 2. Get the repository
 
-A repository is a folder that Git tracks, with its full history. Do **not**
-copy this template with a plain `git clone`.
+A repository is a folder that Git tracks, with its full history.
 
-A clone keeps the link to this repository. Your first push would then land in
-the wrong place, and the setup script would edit this repository instead of
-yours.
-
-Use the template button instead:
-
-1. Open <https://github.com/wbrisenold/agent-engineering-template>.
-2. Press **Use this template**, then **Create a new repository**.
-3. Name it, for example `sleep-tracker`. Choose private if you are unsure.
-4. Clone **your** new repository to your computer.
-
-Or do the same with the GitHub command line tool:
+Clone this repository:
 
 ```bash
-gh repo create <you>/sleep-tracker --template wbrisenold/agent-engineering-template --private --clone
-cd sleep-tracker
+git clone https://github.com/wbrisenold/OmaExplorer.git
+cd OmaExplorer
 ```
-
+         
 Check which repository you are in:
 
 ```bash
@@ -163,7 +151,6 @@ One piece at a time beats one giant request. A big request hides mistakes.
 
 | Mistake | Result | Fix |
 | --- | --- | --- |
-| Plain clone, then rename the folder | Your first push goes to this template | Use **Use this template** |
 | Say only "start" | The Pilot starts, but the stack is still unknown | Add the stack and one slice |
 | Ask for the whole app at once | Large diff, weak checks | Ask for one slice |
 | Skip `./bin/tpl check` | Broken work looks done | Run it, or ask the agent to |

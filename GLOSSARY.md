@@ -1,6 +1,6 @@
 # Glossary
 
-Domain language for this template. Use these words exactly; do not drift to
+Domain language for this repository. Use these words exactly; do not drift to
 synonyms. Add terms only when a decision fixes their meaning.
 
 | Term | Meaning |
@@ -29,3 +29,7 @@ synonyms. Add terms only when a decision fixes their meaning.
 | Unblock ticket | A linked work item that removes a technical or research blocker. The parent is ready only after it closes. |
 | Blocked | A ticket condition with an open blocker. It is never complete, and Ralph reports it instead of treating the queue as empty. |
 | Agency gate | The hard stop at the end of Grill. The Pilot records an agency result before the spec may start. |
+| Panel | A floating-window kind of Omarchy shell plugin. It is loaded when summoned. |
+| Summon | The shell IPC call that loads a shell plugin and opens it. |
+| Places | The OmaExplorer sidebar: home, project folder, mounts, removable drives. |
+| Trash | The XDG trash, reached through `gio trash`. A delete is never an unlink. |
