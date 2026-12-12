@@ -54,6 +54,16 @@ Item {
   readonly property int panelWidth: Style.space(560)
   readonly property int panelHeight: Style.space(560)
   readonly property int rowHeight: Style.space(30)
+
+  // The tab strip shrinks its tabs before it scrolls. Two fixed buttons sit at
+  // its right end, so neither the plus nor the terminal button can slide out.
+  readonly property int pinnedTabButtons: 2
+  function tabWidthFor(count) {
+    if (count <= 0) return Style.space(98)
+    var room = Math.max(Style.space(80), tabStrip.width - Style.space(24) * pinnedTabButtons - Style.space(10))
+    var w = Math.floor((room - count * Style.space(2)) / count)
+    return Math.max(Style.space(72), Math.min(Style.space(160), w))
+  }
   readonly property int placeHeight: Style.space(24)
   readonly property bool promptVisible: terminalMode || (inputMode !== "none" && inputMode !== "openwith" && inputMode !== "path")
 
@@ -133,6 +143,22 @@ Item {
       hat: histAt
     }
     tabs = next
+  }
+
+  // Every tab has the same width, so the offset is arithmetic: no row lookup
+  // and no dependence on the delegates existing yet.
+  function revealTab() {
+    if (!tabFlick || tabFlick.width <= 0) return
+    var count = tabs.length + termSessions.length
+    if (count <= 0) return
+    var w = tabWidthFor(count)
+    var i = termIndex >= 0 ? tabs.length + termIndex : tabIndex
+    if (i < 0) return
+    var x = i * (w + Style.space(2))
+    if (x < tabFlick.contentX) tabFlick.contentX = x
+    else if (x + w > tabFlick.contentX + tabFlick.width) tabFlick.contentX = x + w - tabFlick.width
+    var maxX = Math.max(0, tabFlick.contentWidth - tabFlick.width)
+    tabFlick.contentX = Math.max(0, Math.min(maxX, tabFlick.contentX))
   }
 
   function selectTab(index) {
@@ -2011,7 +2037,7 @@ Item {
               required property int index
               readonly property bool active: index === root.tabIndex && !root.terminalMode
 
-              width: Math.min(Style.space(160), Math.max(Style.space(98), tabText.implicitWidth + Style.space(38)))
+              width: root.tabWidthFor(root.tabs.length + root.termSessions.length)
               height: Style.space(28)
               radius: Style.space(5)
               color: active
@@ -2089,7 +2115,7 @@ Item {
               required property int index
               readonly property bool active: index === root.termIndex
 
-              width: Math.min(Style.space(170), Math.max(Style.space(104), termTabLabel.implicitWidth + Style.space(46)))
+              width: root.tabWidthFor(root.tabs.length + root.termSessions.length)
               height: Style.space(28)
               radius: Style.space(5)
               color: active
@@ -2158,6 +2184,29 @@ Item {
           }
 
 
+            }
+          }
+
+          Rectangle {
+            Layout.alignment: Qt.AlignVCenter
+            width: Style.space(24)
+            height: Style.space(24)
+            radius: Style.space(5)
+            color: stripTermMouse.containsMouse ? Util.alpha(Commons.Color.accent, 0.2) : "transparent"
+
+            Text {
+              anchors.centerIn: parent
+              text: "\uf120"
+              color: root.terminalMode ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.5)
+              font.family: Style.font.family
+              font.pixelSize: Math.round(Style.font.caption * 0.9)
+            }
+
+            MouseArea {
+              id: stripTermMouse
+              anchors.fill: parent
+              hoverEnabled: true
+              onClicked: root.openTerminalTab()
             }
           }
 

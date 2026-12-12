@@ -118,6 +118,17 @@
       ],
       "file": "docs/automation/tickets/16-undo.md",
       "issue": ""
+    },
+    {
+      "id": "17",
+      "title": "Tab strip fits and scrolls",
+      "what": "Tabs share one width that shrinks to a 72 px floor, the strip scrolls and clips when it still overflows, the terminal and plus buttons are pinned outside it, and the active tab scrolls into view by arithmetic.",
+      "acceptance": "- 30 tabs keep the plus and terminal buttons visible.\n- Tabs shrink to 72 before scrolling.\n- The last tab scrolls into view.\n- `./bin/tpl check` passes.",
+      "blocked_by": [
+        "09"
+      ],
+      "file": "docs/automation/tickets/17-tab-strip-fit.md",
+      "issue": ""
     }
   ],
   "order": [
