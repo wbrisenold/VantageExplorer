@@ -39,7 +39,15 @@ and reserves no space: opening it never moves or resizes them.
 - **Find.** Filter the folder by name, or search its content with `rg`.
 - **File actions.** New folder, rename, copy, cut, paste, trash, and open with
   a chosen app.
-- **Terminal here, copy path.** One key each, and one icon each in the header.
+- **Terminal here, copy path.** One key each, and the terminal has an icon in
+  the header.
+- **A persistent terminal.** `Ctrl+Alt+T` attaches one `tmux` session named
+  `omaexplorer`. Close the window by mistake and the same session comes back
+  with its scrollback and the jobs still running in it.
+- **Free space in the footer.** The room left on the folder's drive, refreshed
+  with every listing.
+- **Deep name search.** `Ctrl+Shift+F` finds a name up to four folders down and
+  lists each hit with its path.
 - **The active theme.** Every colour comes from the shell's theme tokens, so a
   theme switch retints the panel.
 
@@ -121,12 +129,19 @@ file to open it.
 move leaves the source in place.
 
 **Take the folder with you.** `Ctrl+Shift+T` opens a terminal in the folder on
-screen, not in your home folder. `Ctrl+Shift+C` copies the full path of the
-selection. The terminal icon and the copy icon in the header do the same two
-things.
+screen, not in your home folder. `Ctrl+Alt+T` attaches the persistent `tmux`
+session instead, so a closed window comes back with its history and its running
+jobs; the first press creates the session in the folder on screen. `Ctrl+Shift+C`
+copies the full path of the selection. The terminal icon and the copy icon in
+the header open a terminal and copy a path.
+
+The footer also shows how much room is left on the drive, for example
+`42G free`, so a copy from a card can be sized before it starts.
 
 **Find something.** `/` filters the folder by name as you type. `Ctrl+F`
 searches the content with ripgrep and shows the matches with their paths.
+`Ctrl+Shift+F` searches names in the folder and up to four folders below it,
+and each row shows the path from where you are.
 `s` cycles the sort between name, size and time, `.` shows hidden files, and
 `p` hides the preview column to give the list more room.
 
@@ -140,6 +155,7 @@ searches the content with ripgrep and shows the matches with their paths.
 | `Tab` | Move between Places and the listing |
 | `/` | Filter the folder by name |
 | `Ctrl+F` | Search the folder content with `rg` |
+| `Ctrl+Shift+F` | Search names in this folder and four levels below |
 | `Ctrl+T` / `Ctrl+W` / `Ctrl+Tab` | Open a tab / close it / next tab |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy, cut, paste |
 | `Delete` | Move to the trash |
@@ -148,6 +164,7 @@ searches the content with ripgrep and shows the matches with their paths.
 | `Ctrl+O` | Open with a chosen app |
 | `Ctrl+P` / `Ctrl+Shift+P` | Pin the selection / pin the open folder |
 | `Ctrl+Shift+T` / `Ctrl+Shift+C` | Terminal here / copy path |
+| `Ctrl+Alt+T` | Attach the persistent `tmux` terminal session |
 | Drag a row | Move the file into the folder or place under the pointer |
 | `.` | Show hidden files |
 | `s` | Cycle the sort: name, size, time |

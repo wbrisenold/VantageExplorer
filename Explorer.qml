@@ -135,6 +135,7 @@ Item {
     listProc.command = ["find", "-L", currentPath, "-maxdepth", "1", "-mindepth", "1",
       "-printf", "%y\t%s\t%T@\t%f\n"]
     listProc.running = true
+    loadFreeSpace()
   }
 
   function applyListing(text) {
@@ -341,6 +342,7 @@ Item {
     var value = prompt.text.trim()
     if (inputMode === "filter") { query = value; rebuild(); endInput(); return }
     if (inputMode === "content") { startContentSearch(value); return }
+    if (inputMode === "deep") { startDeepSearch(value); return }
     if (inputMode === "mkdir") { makeFolder(value); return }
     if (inputMode === "rename") { renameTo(value); return }
     if (inputMode === "confirm") { resolveConfirm(value.toLowerCase() === "y" || value.toLowerCase() === "yes"); return }
@@ -506,6 +508,78 @@ Item {
     status = "Terminal opened in " + dir
   }
 
+  // The persistent terminal: one tmux session named omaexplorer, in one window
+  // with a stable app id. A closed window comes back with its scrollback and
+  // the jobs still running in it.
+  function openPersistentTerminal() {
+    var dir = currentPath
+    if (!dir) return
+    if (!tmuxAvailable) {
+      openTerminal()
+      status = "tmux is missing; opened a plain terminal in " + dir
+      return
+    }
+    launcher.command = ["omarchy-launch-or-focus", "omaexplorer-terminal", "--",
+      "omarchy-launch-terminal", "--app-id=omaexplorer-terminal",
+      "--title=OmaExplorer terminal", "--dir=" + dir,
+      "tmux", "new", "-As", "omaexplorer"]
+    launcher.startDetached()
+    status = "Terminal session attached in " + dir
+  }
+
+  // ---- free space --------------------------------------------------------
+
+  function loadFreeSpace() {
+    if (recentMode || !currentPath) { freeSpace = ""; return }
+    spaceProc.command = ["df", "-h", "--output=avail", currentPath]
+    spaceProc.running = true
+  }
+
+  function applyFreeSpace(text) {
+    var lines = text.split("\n")
+    freeSpace = lines.length > 1 && lines[1].trim() !== "" ? lines[1].trim() : ""
+  }
+
+  // ---- deep name search --------------------------------------------------
+
+  function startDeepSearch(value) {
+    if (!value) { endInput(); return }
+    deepQuery = value
+    busy = true
+    deepProc.command = ["find", "-L", currentPath, "-maxdepth", "4", "-mindepth", "1",
+      "-iname", "*" + value + "*", "-printf", "%T@\t%s\t%y\t%p\n"]
+    deepProc.running = true
+    status = "Finding names with " + value + "…"
+    endInput()
+  }
+
+  function applyDeepSearch(text) {
+    var rows = []
+    var lines = text.split("\n")
+    for (var i = 0; i < lines.length; i++) {
+      if (!lines[i]) continue
+      var parts = lines[i].split("\t")
+      if (parts.length < 4) continue
+      var full = parts.slice(3).join("\t")
+      var shown = full.indexOf(currentPath + "/") === 0 ? full.substring(currentPath.length + 1) : full
+      rows.push({
+        name: shown,
+        fullPath: full,
+        size: parseInt(parts[1], 10) || 0,
+        mtime: parseFloat(parts[0]) || 0,
+        isDir: parts[2] === "d",
+        hidden: false
+      })
+    }
+    entries = rows
+    listRows = rows
+    busy = false
+    cursor = 0
+    list.positionViewAtIndex(0, ListView.Contain)
+    showPreview()
+    status = rows.length + (rows.length === 1 ? " name match for “" : " name matches for “") + deepQuery + "”"
+  }
+
   function openWithMime() {
     var path = selectedPath()
     if (!path) return
@@ -553,6 +627,9 @@ Item {
   }
 
   property string contentQuery: ""
+  property string deepQuery: ""
+  property string freeSpace: ""
+  property bool tmuxAvailable: false
 
   function applyContentSearch(text) {
     var found = []
@@ -744,6 +821,7 @@ Item {
 
   function enterRecent() {
     recentMode = true
+    freeSpace = ""
     query = ""
     cursor = 0
     refresh()
@@ -791,6 +869,7 @@ Item {
     var key = event.key
     var ctrl = (event.modifiers & Qt.ControlModifier) !== 0
     var shift = (event.modifiers & Qt.ShiftModifier) !== 0
+    var alt = (event.modifiers & Qt.AltModifier) !== 0
 
     if (inputMode === "openwith") {
       if (key === Qt.Key_J || key === Qt.Key_Down) { openWithCursor = Math.min(openWith.length - 1, openWithCursor + 1); event.accepted = true; return }
@@ -800,6 +879,8 @@ Item {
       return
     }
 
+    if (ctrl && alt && key === Qt.Key_T) { openPersistentTerminal(); event.accepted = true; return }
+    if (ctrl && shift && key === Qt.Key_F) { startInput("deep", ""); event.accepted = true; return }
     if (ctrl && shift && key === Qt.Key_T) { openTerminal(); event.accepted = true; return }
     if (ctrl && shift && key === Qt.Key_C) { copyPath(); event.accepted = true; return }
     if (ctrl && shift && key === Qt.Key_P) { setPinned(currentPath, true); event.accepted = true; return }
@@ -906,6 +987,7 @@ Item {
         sessionLoad.command = ["cat", root.sessionFile]
         sessionLoad.running = true
         placesProc.running = true
+        tmuxProc.running = true
       }
     }
   }
@@ -955,6 +1037,28 @@ Item {
   Process {
     id: pinsWrite
     command: ["true"]
+  }
+
+  Process {
+    id: spaceProc
+    command: ["true"]
+    stdout: StdioCollector {
+      onStreamFinished: root.applyFreeSpace(this.text)
+    }
+  }
+
+  Process {
+    id: deepProc
+    command: ["true"]
+    stdout: StdioCollector {
+      onStreamFinished: root.applyDeepSearch(this.text)
+    }
+  }
+
+  Process {
+    id: tmuxProc
+    command: ["sh", "-c", "command -v tmux >/dev/null"]
+    onExited: function (code) { root.tmuxAvailable = code === 0 }
   }
 
   Process {
@@ -1593,6 +1697,14 @@ Item {
             font.family: Style.font.family
             font.pixelSize: Style.font.caption
           }
+
+          Text {
+            visible: root.freeSpace !== ""
+            text: root.freeSpace + " free"
+            color: Util.alpha(Commons.Color.popups.text, 0.45)
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+          }
         }
 
         Text {
@@ -1644,6 +1756,7 @@ Item {
             text: root.inputMode === "rename" ? "new name, enter to rename"
               : root.inputMode === "mkdir" ? "folder name, enter to create"
               : root.inputMode === "content" ? "search content with rg"
+              : root.inputMode === "deep" ? "search names in subfolders"
               : root.inputMode === "confirm" ? "overwrite? type y or n"
               : "filter by name"
             color: Util.alpha(Commons.Color.popups.text, 0.4)
