@@ -1,4 +1,5 @@
-Explorer.qml:621 medium: the saved session holds paths only, so a reopened folder starts at the top with no cursor, filter or scroll; that matches the spec exclusion and was seen in the harness.
-Explorer.qml:609 low: every tab switch, open and close writes the whole session file; a burst of tab changes writes it several times with no debounce.
-Explorer.qml:649 low: only the active tab's path is checked with test -d, so a second restored tab that was deleted still opens as an empty listing when selected.
-Explorer.qml:850 low: a payload path replaces the first tab's folder, and the previous folder is lost on the next save; that is how open() already worked, now with persistence attached.
+Explorer.qml:514 medium: the persistent terminal attaches to the session made on the first press, so a later press in another folder focuses the old window in the old folder; that is the point of a session and it is documented, but it will surprise the first time.
+Explorer.qml:545 low: the deep search has no time limit and no cancel, and a second Ctrl+Shift+F replaces the running find while the first still walks the tree.
+Explorer.qml:532 low: free space comes from the filesystem of the current folder, so a folder reached through a symlink to another drive shows that other drive's number under a path that does not name it.
+Explorer.qml:545 low: deep results replace entries, and their names are paths relative to the folder, so a clash check after a rename compares against relative names only.
+Explorer.qml:514 low: the focus helper depends on the terminal passing --app-id; a terminal that drops it opens a second window on every press. This was checked with the default terminal only, whose class came out as omaexplorer-terminal.

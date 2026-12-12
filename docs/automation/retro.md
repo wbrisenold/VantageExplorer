@@ -1,7 +1,7 @@
-Went well: the harness answered every case the ticket named in one round: a folder written on close, the same folder restored by a second process (the restart case), a deleted folder falling back to home, a payload path still winning, and two tabs coming back with the right active one.
+Went well: one harness run proved the deep search (a name three folders down found with its path and its fullPath) and the free space (`6.0G`), and one desktop run proved the terminal claim end to end: the window opened with class `omaexplorer-terminal`, killing its client left the session alive with the marker in its scrollback, and the next press attached the same session in the same folder.
 
-Went badly: the first stale-path run looked wrong (it opened a subfolder with one row), and I nearly wrote that down as a bug. It was a race: the previous harness process was still alive and wrote the shared out.json after the new run read it. Re-running with the home, session path and tab list in the dump showed the real result.
+Went badly: the first close test used `hyprctl dispatch closewindow address:0x...` and did nothing, so the "after close" line showed the window still there and the "attached again" line proved nothing. I only trusted the test after I killed the tmux client instead.
 
-Cause: one shared output file for several short-lived processes, with no wait for the process to exit.
+Cause: a dispatch whose syntax differs between Hyprland versions, checked only by its exit status, which was zero.
 
-Conversion: give each harness run its own output file, or wait for the process to exit before reading, because a killed timer does not prove the process is gone. Also put the values the check depends on into the dump, not only the one value under test.
+Conversion: for a window lifecycle claim, act on the process that owns the window (here the tmux client) and print the observable state before and after, not just the command's status.
