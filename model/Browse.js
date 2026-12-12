@@ -26,6 +26,24 @@ function parseFind(text) {
   return out
 }
 
+// A collation key per name, computed once. `localeCompare` with an options
+// object per comparison costs more than the whole listing on a big folder.
+var keyCache = Object.create(null)
+var keyCount = 0
+
+function sortKey(name) {
+  var cached = keyCache[name]
+  if (cached !== undefined) return cached
+  if (keyCount > 50000) { keyCache = Object.create(null); keyCount = 0 }
+  // Lowercase, and pad digit runs so file_2 sorts before file_10.
+  cached = String(name).toLowerCase().replace(/\d+/g, function (run) {
+    return run.length < 10 ? "0000000000".slice(run.length) + run : run
+  })
+  keyCache[name] = cached
+  keyCount++
+  return cached
+}
+
 function compare(a, b, sort) {
   if (a.isDir !== b.isDir) return a.isDir ? -1 : 1
   if (sort === "size") {
@@ -33,20 +51,49 @@ function compare(a, b, sort) {
   } else if (sort === "time") {
     if (a.mtime !== b.mtime) return b.mtime - a.mtime
   }
-  return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" })
+  var ak = sortKey(a.name)
+  var bk = sortKey(b.name)
+  return ak < bk ? -1 : (ak > bk ? 1 : 0)
 }
 
+function byKey(a, b) {
+  return a._k < b._k ? -1 : (a._k > b._k ? 1 : 0)
+}
+
+function bySize(a, b) {
+  if (a.size !== b.size) return b.size - a.size
+  return byKey(a, b)
+}
+
+function byTime(a, b) {
+  if (a.mtime !== b.mtime) return b.mtime - a.mtime
+  return byKey(a, b)
+}
+
+// Dirs first, then one specialised comparator: no branch per comparison.
 function sorted(entries, sort) {
-  return entries.slice().sort(function (a, b) { return compare(a, b, sort) })
+  var dirs = []
+  var files = []
+  for (var i = 0; i < entries.length; i++) {
+    var e = entries[i]
+    if (e._k === undefined) e._k = sortKey(e.name)
+    if (e.isDir) dirs.push(e)
+    else files.push(e)
+  }
+  var cmp = sort === "size" ? bySize : (sort === "time" ? byTime : byKey)
+  dirs.sort(cmp)
+  files.sort(cmp)
+  return dirs.concat(files)
 }
 
 function filtered(entries, query, showHidden) {
   var q = String(query || "").toLowerCase()
+  var n = entries.length
   var out = []
-  for (var i = 0; i < entries.length; i++) {
+  for (var i = 0; i < n; i++) {
     var e = entries[i]
     if (!showHidden && e.hidden) continue
-    if (q !== "" && e.name.toLowerCase().indexOf(q) === -1) continue
+    if (q !== "" && (e._k === undefined ? sortKey(e.name) : e._k).indexOf(q) === -1) continue
     out.push(e)
   }
   return out

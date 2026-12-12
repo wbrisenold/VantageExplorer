@@ -34,11 +34,14 @@ and reserves no space: opening it never moves or resizes them.
   home folder in the last week, newest first.
 - **Tabs.** Several folders open at once, each with its own cursor, and a
   `Terminal` tab beside them. `×` closes a tab, `+` opens the folder on screen
-  in a new one.
+  in a new one. Many tabs scroll sideways in the strip and the active tab comes
+  into view, so `+` stays reachable.
 - **Remembers your place.** The folder and the tabs you had open come back
   after you close the panel and after a shell restart. The session is
   `~/.local/share/vantageexplorer/session.json`.
-- **Find.** Filter the folder by name, or search its content with `rg`.
+- **Find.** Filter the folder by name, or search its content with `rg`. A
+  folder with thousands of entries shows the first 2000 and says so in the
+  footer; type more to narrow it.
 - **File actions.** New folder, rename, copy, cut, paste, trash, and open with
   a chosen app.
 - **Terminal here, copy path.** One key each, and the terminal has an icon in

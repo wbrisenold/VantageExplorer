@@ -81,10 +81,22 @@ Item {
     return entry.fullPath ? entry.fullPath : Browse.join(currentPath, entry.name)
   }
 
+  // A tab keeps its listing, so a switch paints the old rows at once and the
+  // fresh find swaps them in a moment later.
   function saveTabState() {
     if (tabIndex < 0 || tabIndex >= tabs.length) return
     var next = tabs.slice()
-    next[tabIndex] = { path: tabs[tabIndex].path, title: tabs[tabIndex].title, cursor: cursor, query: query }
+    var tab = tabs[tabIndex]
+    var cache = entries.length <= 20000
+    next[tabIndex] = {
+      path: tab.path,
+      title: tab.title,
+      cursor: cursor,
+      query: query,
+      entries: cache ? entries : null,
+      rows: cache ? listRows : null,
+      raw: lastListing
+    }
     tabs = next
   }
 
@@ -94,11 +106,21 @@ Item {
     saveTabState()
     termIndex = -1
     recentMode = false
+    var tab = tabs[index]
     tabIndex = index
-    cursor = tabs[index].cursor || 0
-    query = tabs[index].query || ""
+    if (tab.entries) {
+      setEntries(tab.entries)
+      listRows = tab.rows || []
+      cursor = Math.min(tab.cursor || 0, Math.max(0, listRows.length - 1))
+      query = tab.query || ""
+      showPreview()
+    } else {
+      cursor = tab.cursor || 0
+      query = tab.query || ""
+    }
     saveSession()
     refresh()
+    Qt.callLater(root.revealTab)
   }
 
   function openTab(path) {
@@ -154,21 +176,33 @@ Item {
   }
 
   function applyListing(text) {
-    entries = Browse.parseFind(text)
+    if (text === lastListing && listRows.length > 0) {
+      busy = false
+      return
+    }
+    lastListing = text
+    setEntries(Browse.parseFind(text))
     busy = false
     rebuild()
   }
 
+  function setEntries(list) {
+    entries = list
+    entriesSeq = entriesSeq + 1
+  }
+
+  // The sorted list is built once per listing and sort, so typing in the
+  // filter only filters. A folder of thousands sorts once, not per keystroke.
   function rebuild() {
-    if (recentMode) {
-      listRows = Browse.filtered(Browse.sorted(recentRows, sort), query, showHidden)
-      if (cursor >= listRows.length) cursor = Math.max(0, listRows.length - 1)
-      if (cursor < 0) cursor = 0
-      list.positionViewAtIndex(cursor, ListView.Contain)
-      showPreview()
-      return
+    var source = recentMode ? recentRows : entries
+    if (sortedSeq !== entriesSeq || sortedMode !== sort) {
+      sortedCache = Browse.sorted(source, sort)
+      sortedSeq = entriesSeq
+      sortedMode = sort
     }
-    listRows = Browse.filtered(Browse.sorted(entries, sort), query, showHidden)
+    var rows = Browse.filtered(sortedCache, query, showHidden)
+    cappedFrom = rows.length
+    listRows = rows.length > displayCap ? rows.slice(0, displayCap) : rows
     if (cursor >= listRows.length) cursor = Math.max(0, listRows.length - 1)
     if (cursor < 0) cursor = 0
     list.positionViewAtIndex(cursor, ListView.Contain)
@@ -308,18 +342,29 @@ Item {
     mimeProc.running = false
   }
 
+  // Moving the cursor used to start a process per row, which cost more than
+  // the drawing. The preview waits for the cursor to settle, then reads once.
   function showPreview() {
     stopPreview()
     preview.imageSource = ""
     preview.text = ""
     preview.thumbPath = ""
+    previewQueued = ""
     var entry = current
     if (!entry || !previewOn) return
-    var path = rowPath(entry)
     if (entry.isDir) {
       preview.kind = "folder"
       return
     }
+    previewQueued = rowPath(entry)
+    previewTimer.restart()
+  }
+
+  function applyPreview() {
+    var entry = current
+    if (!entry || !previewOn) return
+    var path = rowPath(entry)
+    if (path !== previewQueued) return
     preview.kind = Browse.kindOf(entry.name)
     if (preview.kind === "image") {
       preview.imageSource = "file://" + encodeURI(path)
@@ -640,6 +685,7 @@ Item {
     for (var i = 0; i < termSessions.length; i++) {
       if (termSessions[i].dir === dir) {
         termIndex = i
+        Qt.callLater(root.revealTab)
         prompt.forceActiveFocus()
         return
       }
@@ -726,7 +772,7 @@ Item {
         hidden: false
       })
     }
-    entries = rows
+    setEntries(rows)
     listRows = rows
     busy = false
     cursor = 0
@@ -802,7 +848,7 @@ Item {
       if (path.indexOf(currentPath) === 0) path = path.substring(currentPath.length + 1)
       found.push({ name: path, size: 0, mtime: 0, isDir: false, hidden: false })
     }
-    entries = found
+    setEntries(found)
     status = found.length + " content matches for “" + contentQuery + "”"
     listRows = Browse.sorted(found, sort)
     cursor = 0
@@ -844,8 +890,26 @@ Item {
   // The last folder and tabs, so a shell restart does not send the user back
   // to the home folder.
   property string sessionFile: ""
+  property string previewQueued: ""
+  property var sortedCache: []
+  property int entriesSeq: 0
+  property int sortedSeq: -1
+  property string sortedMode: ""
+  property string lastListing: ""
+  property int displayCap: 2000
+  property int cappedFrom: 0
 
   function saveSession() {
+    if (!sessionFile || tabs.length === 0) return
+    sessionSaveTimer.restart()
+  }
+
+  function flushSession() {
+    sessionSaveTimer.stop()
+    writeSession()
+  }
+
+  function writeSession() {
     if (!sessionFile || tabs.length === 0) return
     var paths = []
     for (var i = 0; i < tabs.length; i++) paths.push(tabs[i].path)
@@ -1019,6 +1083,7 @@ Item {
       })
     }
     recentRows = rows
+    entriesSeq = entriesSeq + 1
     listRows = rows
     busy = false
     cursor = 0
@@ -1138,7 +1203,7 @@ Item {
 
   function close() {
     opened = false
-    saveSession()
+    flushSession()
     openWith = []
     if (inputMode !== "none") endInput()
   }
@@ -1213,6 +1278,27 @@ Item {
   Process {
     id: pinsWrite
     command: ["true"]
+  }
+
+  Timer {
+    id: filterTimer
+    interval: 80
+    repeat: false
+    onTriggered: root.rebuild()
+  }
+
+  Timer {
+    id: previewTimer
+    interval: 120
+    repeat: false
+    onTriggered: root.applyPreview()
+  }
+
+  Timer {
+    id: sessionSaveTimer
+    interval: 500
+    repeat: false
+    onTriggered: root.writeSession()
   }
 
   Process {
@@ -1532,6 +1618,24 @@ Item {
           Layout.topMargin: Style.space(2)
           spacing: Style.space(2)
 
+          Flickable {
+            id: tabFlick
+            Layout.fillWidth: true
+            Layout.preferredHeight: Style.space(32)
+            clip: true
+            contentWidth: tabRow.width
+            contentHeight: tabRow.height
+            boundsBehavior: Flickable.StopAtBounds
+            flickableDirection: Flickable.HorizontalFlick
+            WheelHandler {
+              onWheel: function(e) {
+                tabFlick.contentX = Math.max(0, Math.min(tabFlick.contentWidth - tabFlick.width, tabFlick.contentX - e.angleDelta.y * 0.6))
+              }
+            }
+            Row {
+              id: tabRow
+              spacing: Style.space(2)
+
           Repeater {
             model: root.tabs
             Rectangle {
@@ -1539,8 +1643,8 @@ Item {
               required property int index
               readonly property bool active: index === root.tabIndex && !root.terminalMode
 
-              Layout.preferredWidth: Math.min(Style.space(160), Math.max(Style.space(98), tabText.implicitWidth + Style.space(38)))
-              Layout.preferredHeight: Style.space(28)
+              width: Math.min(Style.space(160), Math.max(Style.space(98), tabText.implicitWidth + Style.space(38)))
+              height: Style.space(28)
               radius: Style.space(5)
               color: active
                 ? Util.alpha(Commons.Color.accent, 0.16)
@@ -1617,8 +1721,8 @@ Item {
               required property int index
               readonly property bool active: index === root.termIndex
 
-              Layout.preferredWidth: Math.min(Style.space(170), Math.max(Style.space(104), termTabLabel.implicitWidth + Style.space(46)))
-              Layout.preferredHeight: Style.space(28)
+              width: Math.min(Style.space(170), Math.max(Style.space(104), termTabLabel.implicitWidth + Style.space(46)))
+              height: Style.space(28)
               radius: Style.space(5)
               color: active
                 ? Util.alpha(Commons.Color.accent, 0.16)
@@ -1685,10 +1789,14 @@ Item {
             }
           }
 
+
+            }
+          }
+
           Rectangle {
-            Layout.preferredWidth: Style.space(24)
-            Layout.preferredHeight: Style.space(24)
             Layout.alignment: Qt.AlignVCenter
+            width: Style.space(24)
+            height: Style.space(24)
             radius: Style.space(5)
             color: plusMouse.containsMouse ? Util.alpha(Commons.Color.accent, 0.2) : "transparent"
 
@@ -1707,8 +1815,6 @@ Item {
               onClicked: root.openTab(root.currentPath)
             }
           }
-
-          Item { Layout.fillWidth: true }
         }
 
         RowLayout {
@@ -1814,6 +1920,8 @@ Item {
             model: root.listRows
             currentIndex: root.cursor
             clip: true
+            reuseItems: true
+            cacheBuffer: root.rowHeight * 8
             boundsBehavior: Flickable.StopAtBounds
             delegate: Rectangle {
               required property var modelData
@@ -1826,48 +1934,56 @@ Item {
                 : index === root.cursor
                   ? Util.alpha(Commons.Color.accent, 0.2)
                   : rowMouse.containsMouse ? Util.alpha(Commons.Color.popups.text, 0.06) : "transparent"
-              RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: Style.space(6)
-                anchors.rightMargin: Style.space(6)
-                spacing: Style.space(8)
-                Text {
-                  text: modelData.isDir ? "\uf07b" : (modelData.name.match(/\.(png|jpe?g|gif|webp)$/i) ? "\uf1c5" : "\uf15b")
-                  color: modelData.isDir ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.7)
-                  font.family: Style.font.family
-                  font.pixelSize: Style.font.title
-                }
-                Text {
-                  Layout.fillWidth: true
-                  text: modelData.name
-                  elide: Text.ElideMiddle
-                  color: Commons.Color.popups.text
-                  font.family: Style.font.family
-                  font.pixelSize: Style.font.body
-                }
-                Text {
-                  visible: list.width > Style.space(380)
-                  text: modelData.isDir ? "" : Browse.size(modelData.size)
-                  color: Util.alpha(Commons.Color.popups.text, 0.55)
-                  font.family: Style.font.family
-                  font.pixelSize: Style.font.caption
-                }
-                Text {
-                  visible: list.width > Style.space(460)
-                  text: Browse.time(modelData.mtime)
-                  color: Util.alpha(Commons.Color.popups.text, 0.45)
-                  font.family: Style.font.family
-                  font.pixelSize: Style.font.caption
-                }
-              }
-              Rectangle {
-                visible: index < root.listRows.length - 1
+              // Anchored text instead of a layout: a row costs a fraction of
+              // the layout pass it used to, which shows while scrolling.
+              Text {
+                id: rowIcon
                 anchors.left: parent.left
+                anchors.leftMargin: Style.space(6)
+                anchors.verticalCenter: parent.verticalCenter
+                width: Style.space(16)
+                horizontalAlignment: Text.AlignHCenter
+                text: modelData.isDir ? "\uf07b" : (Browse.kindOf(modelData.name) === "image" ? "\uf1c5" : "\uf15b")
+                color: modelData.isDir ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.7)
+                font.family: Style.font.family
+                font.pixelSize: Style.font.title
+              }
+
+              Text {
+                id: rowTime
+                visible: list.width > Style.space(460)
                 anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                anchors.leftMargin: Style.space(4)
-                height: 1
-                color: Util.alpha(Commons.Color.popups.border, 0.35)
+                anchors.rightMargin: Style.space(6)
+                anchors.verticalCenter: parent.verticalCenter
+                text: Browse.time(modelData.mtime)
+                color: Util.alpha(Commons.Color.popups.text, 0.45)
+                font.family: Style.font.family
+                font.pixelSize: Style.font.caption
+              }
+
+              Text {
+                id: rowSize
+                anchors.right: rowTime.visible ? rowTime.left : parent.right
+                anchors.rightMargin: Style.space(6)
+                anchors.verticalCenter: parent.verticalCenter
+                text: modelData.isDir ? "" : Browse.size(modelData.size)
+                color: Util.alpha(Commons.Color.popups.text, 0.55)
+                font.family: Style.font.family
+                font.pixelSize: Style.font.caption
+              }
+
+              Text {
+                id: rowName
+                anchors.left: rowIcon.right
+                anchors.leftMargin: Style.space(8)
+                anchors.right: rowSize.left
+                anchors.rightMargin: Style.space(8)
+                anchors.verticalCenter: parent.verticalCenter
+                text: modelData.name
+                elide: Text.ElideMiddle
+                color: Commons.Color.popups.text
+                font.family: Style.font.family
+                font.pixelSize: Style.font.body
               }
 
               MouseArea {
@@ -2124,6 +2240,7 @@ Item {
           text: root.dragging
             ? (root.dropHint !== "" ? root.dropHint : "drop on a folder or a place")
             : root.status !== "" ? root.status
+            : root.cappedFrom > root.listRows.length ? "showing " + root.listRows.length + " of " + root.cappedFrom + " · type / to narrow"
             : root.terminalMode ? "enter runs · up/down history · ^c stops · esc back to files"
             : "j/k move · enter open · drag move · ^p pin · / find · ^f content · del trash"
           elide: Text.ElideRight
@@ -2154,7 +2271,7 @@ Item {
             onTextChanged: {
               if (root.inputMode === "filter") {
                 root.query = text
-                root.rebuild()
+                filterTimer.restart()
               }
             }
             onAccepted: root.submitInput()

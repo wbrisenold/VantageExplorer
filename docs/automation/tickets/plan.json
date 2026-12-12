@@ -63,6 +63,17 @@
       ],
       "file": "docs/automation/tickets/06-the-terminal-tab.md",
       "issue": ""
+    },
+    {
+      "id": "12",
+      "title": "Scroll and tab switch speed",
+      "what": "Sort key cache and one sort per listing, per-tab row cache, listing skip, debounced preview, filter and session writes, anchored row delegates with reuseItems, a 2000 row paint cap with a footer note, and a sideways scrolling tab strip with a pinned plus.",
+      "acceptance": "- 3000 entries sort once and a rebuild reuses it.\n- Cursor moves spawn no preview process.\n- A tab switch paints cached rows first.\n- Idle CPU with a big folder open matches the closed-panel baseline.\n- `./bin/tpl check` passes.",
+      "blocked_by": [
+        "09"
+      ],
+      "file": "docs/automation/tickets/12-scroll-and-tabs-perf.md",
+      "issue": ""
     }
   ],
   "order": [
