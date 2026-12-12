@@ -67,6 +67,7 @@ Item {
 
   function go(path) {
     if (!path) return
+    clearPicks()
     termIndex = -1
     recentMode = false
     cursor = 0
@@ -106,6 +107,7 @@ Item {
     if (index < 0 || index >= tabs.length) return
     if (index === tabIndex && !terminalMode) return
     saveTabState()
+    clearPicks()
     termIndex = -1
     recentMode = false
     var tab = tabs[index]
@@ -127,6 +129,7 @@ Item {
 
   function openTab(path) {
     if (!path) return
+    clearPicks()
     termIndex = -1
     recentMode = false
     saveTabState()
@@ -222,6 +225,78 @@ Item {
     return current ? rowPath(current) : ""
   }
 
+  // ---- multi-select ------------------------------------------------------
+  // Space picks the row under the cursor, Shift widens the range. Copy, cut,
+  // trash and drag then use every picked path; with no picks they use the row
+  // under the cursor, so single-file use is unchanged.
+
+  property var picked: ({})
+  property int pickedCount: 0
+  property int pickAnchor: -1
+
+  function isPicked(path) {
+    return picked[path] === true
+  }
+
+  function pickCount(map) {
+    var n = 0
+    for (var k in map) n++
+    return n
+  }
+
+  // Picked rows in list order, so a paste and a drag keep the screen order.
+  function pickList() {
+    var out = []
+    for (var i = 0; i < listRows.length; i++) {
+      var p = rowPath(listRows[i])
+      if (picked[p] === true) out.push(p)
+    }
+    return out
+  }
+
+  function actionPaths() {
+    var many = pickList()
+    if (many.length > 0) return many
+    var one = selectedPath()
+    return one ? [one] : []
+  }
+
+  function clearPicks() {
+    picked = ({})
+    pickedCount = 0
+    pickAnchor = -1
+  }
+
+  function togglePick() {
+    if (terminalMode) return
+    var p = selectedPath()
+    if (!p) return
+    var next = {}
+    for (var k in picked) next[k] = true
+    if (next[p] === true) delete next[p]
+    else next[p] = true
+    picked = next
+    pickedCount = pickCount(next)
+    pickAnchor = cursor
+    status = pickedCount > 0 ? pickedCount + (pickedCount === 1 ? " picked" : " picked") : ""
+  }
+
+  function extendPick(to) {
+    if (terminalMode || listRows.length === 0) return
+    var from = pickAnchor >= 0 ? pickAnchor : cursor
+    var a = Math.min(from, to)
+    var b = Math.max(from, to)
+    var next = {}
+    for (var k in picked) next[k] = true
+    for (var i = a; i <= b; i++) next[rowPath(listRows[i])] = true
+    picked = next
+    pickedCount = pickCount(next)
+    cursor = to
+    list.positionViewAtIndex(cursor, ListView.Contain)
+    showPreview()
+    status = pickedCount + " picked"
+  }
+
   function activate() {
     var entry = current
     if (!entry) return
@@ -236,6 +311,7 @@ Item {
   // inside the panel only: a layer-shell surface cannot hand a file to another
   // application on Wayland.
   property bool dragging: false
+  property var dragPaths: []
   property string dragPath: ""
   property string dragName: ""
   property real dragX: 0
@@ -250,9 +326,12 @@ Item {
   function startDrag(index) {
     var row = listRows[index]
     if (!row) return
+    var paths = picked[rowPath(row)] === true ? pickList() : []
+    if (paths.length === 0) paths = [rowPath(row)]
     dragging = true
-    dragPath = rowPath(row)
-    dragName = row.name
+    dragPaths = paths
+    dragPath = paths[0]
+    dragName = paths.length > 1 ? paths.length + " items" : row.name
     dropRow = -1
     dropPlace = -1
     dropHint = ""
@@ -297,15 +376,47 @@ Item {
     var t = targetAt(dragX, dragY)
     var src = dragPath
     var name = dragName
+    var paths = dragPaths
     cancelDrag()
     if (!t || !src || t.path === "") { status = "Drop cancelled"; return }
     if (t.path === currentPath || t.path === Browse.parent(src)) { status = name + " is already here"; return }
     if (src === t.path || src.indexOf(t.path + "/") === 0) { status = "Cannot move a folder into itself"; return }
+    if (paths.length > 1) { moveMany(t.path, paths); return }
     moveTo(t.path, src)
+  }
+
+  // A multi-file drop checks every target name before the first move, so a
+  // clash leaves the whole drop alone instead of half of it done.
+  function moveMany(dir, paths) {
+    var check = ["sh", "-c", "for p in \"$@\"; do [ -e \"$1/$(basename \"$p\")\" ] && exit 1; done; exit 0", "sh", dir]
+    for (var i = 0; i < paths.length; i++) check.push(paths[i])
+    moveCheckPaths = paths
+    moveCheckDir = dir
+    existsProc.command = check
+    existsProc.running = true
+  }
+
+  property var moveCheckPaths: []
+  property string moveCheckDir: ""
+
+  function applyMoveMany(code) {
+    var paths = moveCheckPaths
+    var dir = moveCheckDir
+    moveCheckPaths = []
+    moveCheckDir = ""
+    if (paths.length === 0) return
+    if (code !== 0) { status = "A name already exists there"; return }
+    var items = []
+    for (var i = 0; i < paths.length; i++) {
+      items.push({ cmd: ["mv", "--", paths[i], Browse.join(dir, Browse.base(paths[i]))], label: "Move " + Browse.base(paths[i]) })
+    }
+    runQueue(items, "Moved")
+    clearPicks()
   }
 
   function cancelDrag() {
     dragging = false
+    dragPaths = []
     dragPath = ""
     dragName = ""
     dropRow = -1
@@ -453,11 +564,12 @@ Item {
   }
 
   function copyToClipboard(cut) {
-    var entry = current
-    if (!entry) return
-    pasteItems = [rowPath(entry)]
+    var paths = actionPaths()
+    if (paths.length === 0) return
+    pasteItems = paths
     pasteCut = cut
-    status = (cut ? "Cut " : "Copied ") + entry.name
+    status = (cut ? "Cut " : "Copied ") + paths.length + (paths.length === 1 ? " item" : " items")
+    if (cut) clearPicks()
   }
 
   function paste() {
@@ -507,10 +619,14 @@ Item {
   }
 
   function trashSelected() {
-    var entry = current
-    if (!entry) return
-    var path = rowPath(entry)
-    runQueue([{ cmd: ["gio", "trash", "--", path], label: "Trash " + entry.name }], "Moved to trash")
+    var paths = actionPaths()
+    if (paths.length === 0) return
+    var items = []
+    for (var i = 0; i < paths.length; i++) {
+      items.push({ cmd: ["gio", "trash", "--", paths[i]], label: "Trash " + Browse.base(paths[i]) })
+    }
+    runQueue(items, "Moved to trash")
+    clearPicks()
   }
 
   function runQueue(items, label) {
@@ -682,6 +798,7 @@ Item {
   }
 
   function openTerminalTab() {
+    clearPicks()
     var dir = currentPath || home
     if (!dir) return
     // One tab per folder: a second press selects the tab that is already there.
@@ -1098,6 +1215,7 @@ Item {
   // ---- recent ------------------------------------------------------------
 
   function enterRecent() {
+    clearPicks()
     recentMode = true
     freeSpace = ""
     query = ""
@@ -1172,6 +1290,18 @@ Item {
         return
       }
     }
+    if (!terminalMode && key === Qt.Key_Space) { togglePick(); event.accepted = true; return }
+    if (!terminalMode && shift && (key === Qt.Key_Down || key === Qt.Key_J)) {
+      if (listRows.length > 0) extendPick(Math.min(listRows.length - 1, cursor + 1))
+      event.accepted = true
+      return
+    }
+    if (!terminalMode && shift && (key === Qt.Key_Up || key === Qt.Key_K)) {
+      if (listRows.length > 0) extendPick(Math.max(0, cursor - 1))
+      event.accepted = true
+      return
+    }
+    if (!terminalMode && key === Qt.Key_Escape && pickedCount > 0) { clearPicks(); status = ""; event.accepted = true; return }
     if (ctrl && shift && key === Qt.Key_F) { startInput("deep", ""); event.accepted = true; return }
     if (ctrl && shift && key === Qt.Key_T) { openTerminal(); event.accepted = true; return }
     if (ctrl && shift && key === Qt.Key_C) { copyPath(); event.accepted = true; return }
@@ -1525,7 +1655,10 @@ Item {
   Process {
     id: existsProc
     command: ["true"]
-    onExited: function (code) { root.applyMoveCheck(code) }
+    onExited: function (code) {
+      if (root.moveCheckPaths.length > 0) root.applyMoveMany(code)
+      else root.applyMoveCheck(code)
+    }
   }
 
   // ---- window ------------------------------------------------------------
@@ -1654,7 +1787,9 @@ Item {
               anchors.centerIn: parent
               text: root.busy
                 ? "working…"
-                : String(root.listRows.length) + (root.listRows.length === 1 ? " item" : " items")
+                : root.pickedCount > 0
+                  ? String(root.pickedCount) + " picked"
+                  : String(root.listRows.length) + (root.listRows.length === 1 ? " item" : " items")
               color: Commons.Color.accent
               font.family: Style.font.family
               font.pixelSize: Style.font.caption
@@ -1991,9 +2126,11 @@ Item {
               radius: Style.space(4)
               color: index === root.dropRow
                 ? Util.alpha(Commons.Color.accent, 0.4)
-                : index === root.cursor
-                  ? Util.alpha(Commons.Color.accent, 0.2)
-                  : rowMouse.containsMouse ? Util.alpha(Commons.Color.popups.text, 0.06) : "transparent"
+                : root.isPicked(root.rowPath(modelData))
+                  ? Util.alpha(Commons.Color.accent, 0.28)
+                  : index === root.cursor
+                    ? Util.alpha(Commons.Color.accent, 0.2)
+                    : rowMouse.containsMouse ? Util.alpha(Commons.Color.popups.text, 0.06) : "transparent"
               // Anchored text instead of a layout: a row costs a fraction of
               // the layout pass it used to, which shows while scrolling.
               Text {
@@ -2053,7 +2190,11 @@ Item {
                 property point pressPos
                 // A click selects; a press and a move drags the row onto a
                 // folder or a place, which moves the file there.
-                onClicked: { root.cursor = index; root.showPreview() }
+                onClicked: function(m) {
+                  if (m.modifiers & Qt.ShiftModifier) { root.extendPick(index); return }
+                  root.cursor = index
+                  root.showPreview()
+                }
                 onDoubleClicked: root.activate()
                 onPressed: function(m) {
                   root.cursor = index
@@ -2302,7 +2443,7 @@ Item {
             : root.status !== "" ? root.status
             : root.cappedFrom > root.listRows.length ? "showing " + root.listRows.length + " of " + root.cappedFrom + " · type / to narrow"
             : root.terminalMode ? "enter runs · up/down history · ^c stops · esc back to files"
-            : "j/k move · enter open · drag move · ^p pin · / find · del trash · ^⌥a agent"
+            : "j/k move · space pick · shift+↑↓ range · drag move · del trash · ^⌥a agent · / find"
           elide: Text.ElideRight
           color: root.dragging || root.status !== "" ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.4)
           font.family: Style.font.family

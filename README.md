@@ -26,6 +26,9 @@ and reserves no space: opening it never moves or resizes them.
   Projects, plus every drive mounted under `/run/media`.
 - **Preview in place.** Images, video posters through `ffmpegthumbnailer`,
   text with a head read, and the MIME type for anything else.
+- **Pick several rows.** `Space` picks the row under the cursor and `Shift+↑`
+  or `Shift+↓` widens the range. The header shows how many are picked, and
+  copy, cut, trash and drag then act on all of them. `Esc` clears the picks.
 - **Drag to move.** Drag a row onto a folder row or onto a place and the file
   moves there. An existing name stops the move; nothing is overwritten.
 - **Pins.** Keep files and folders at the top of the Places column. They
@@ -187,6 +190,7 @@ and each row shows the path from where you are.
 | `Ctrl+Shift+T` / `Ctrl+Shift+C` | Terminal here / copy path |
 | `Ctrl+Alt+T` | Open the terminal tab in the panel |
 | `Ctrl+Alt+A` | Start an agent in this folder in a terminal window |
+| `Space` / `Shift+↑` `Shift+↓` | Pick a row / extend the picked range |
 | Drag a row | Move the file into the folder or place under the pointer |
 | `.` | Show hidden files |
 | `s` | Cycle the sort: name, size, time |

@@ -85,6 +85,17 @@
       ],
       "file": "docs/automation/tickets/13-agent-here.md",
       "issue": ""
+    },
+    {
+      "id": "14",
+      "title": "Multi-select",
+      "what": "Space toggles a row, Shift extends the range, the header shows the picked count, and copy, cut, trash and drag act on every picked path. Picks clear on folder, tab, terminal and Esc.",
+      "acceptance": "- Three picks report 3 picked.\n- Shift extends from the anchor.\n- Cutting two picked files pastes both.\n- Dragging two picked files moves both.\n- The terminal tab keeps the count at zero.\n- `./bin/tpl check` passes.",
+      "blocked_by": [
+        "10"
+      ],
+      "file": "docs/automation/tickets/14-multi-select.md",
+      "issue": ""
     }
   ],
   "order": [
