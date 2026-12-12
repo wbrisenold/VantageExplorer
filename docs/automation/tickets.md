@@ -156,3 +156,12 @@ on `Up` and `Down`, `Ctrl+C` to interrupt and `Esc` to go back.
 ### Blocked by
 
 05
+
+## 07 Colour in the terminal tab
+
+Follow-up from the round-6 review: the transcript strips colour, so errors and
+directories do not stand out. See `docs/automation/tickets/07-colour-in-the-terminal-tab.md`.
+
+### Blocked by
+
+06
