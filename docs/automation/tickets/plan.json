@@ -41,15 +41,27 @@
       ],
       "file": "docs/automation/tickets/04-remember-the-last-folder.md",
       "issue": ""
+    },
+    {
+      "id": "05",
+      "title": "Persistent terminal, free space, deep name search",
+      "what": "`Ctrl+Alt+T` attaches the `omaexplorer` tmux session, opening its window first\nif it is not there. The footer shows the free space of the current folder from\n`df`. `Ctrl+Shift+F` searches names four folders deep and lists the matches with\ntheir relative paths.",
+      "acceptance": "- Closing the terminal window and pressing the key returns the same session.\n- The footer shows free space that changes with the folder and disappears on\n  Recent.\n- A deep search finds a file four folders down and the row opens it.\n- `./bin/tpl check` passes.",
+      "blocked_by": [
+        "04"
+      ],
+      "file": "docs/automation/tickets/05-persistent-terminal-free-space-deep-name-search.md",
+      "issue": ""
     }
   ],
   "order": [
     "01",
     "02",
     "03",
-    "04"
+    "04",
+    "05"
   ],
   "frontier": [
-    "04"
+    "05"
   ]
 }

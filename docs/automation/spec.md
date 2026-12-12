@@ -273,6 +273,41 @@ saved. Recent is a view and is not restored.
 **Risks.** A stale path could show an empty panel, so the path is tested. A
 truncated file could fail to parse, so a failure opens home.
 
+## Change set 4: persistent terminal, free space, deep name search
+
+**Problem.** A terminal closed by mistake loses its scrollback and its running
+job, the free space of the drive is invisible, and a file two folders down
+needs a content search or a manual walk.
+
+**Objectives.** One terminal session that survives its window, the free space
+of the folder's filesystem in the footer, and a name search that walks
+subfolders.
+
+**Requirements.**
+
+- Persistent terminal: `tmux` session named `omaexplorer`, opened with
+  `omarchy-launch-or-focus omaexplorer-terminal -- omarchy-launch-terminal
+  --app-id=omaexplorer-terminal --dir=<folder> tmux new -As omaexplorer`. If
+  `tmux` is missing, open a plain terminal in the folder instead.
+- Free space: `df -h --output=avail <folder>`, shown in the footer next to the
+  path, refreshed with every listing and cleared on the Recent view.
+- Deep name search: `Ctrl+Shift+F`, `find -L <folder> -maxdepth 4 -mindepth 1
+  -iname '*<text>*'`, rows carry `fullPath`, the name is relative to the
+  folder, and a row opens like a Recent row.
+- No colour outside `Commons.Color`, `Style` and `Util.alpha`.
+
+**Acceptance criteria.** Closing the terminal window and pressing the key again
+returns the same session with its history. The footer shows a free-space value
+that changes with the folder, and nothing on Recent. A deep search for a known
+name finds a file four folders down, and the row opens it.
+
+**Exclusions.** No embedded terminal inside the panel, no tmux configuration,
+no remote filesystem free space, no deep content search.
+
+**Risks.** `tmux` may be missing, so the terminal falls back to a plain shell.
+`df` may fail on a stale mount; the footer then shows nothing. A deep search on
+a huge tree can take a moment; the search is bounded to depth four.
+
 ## Research brief
 
 The second round used `docs/automation/research-brief.md`, recorded 2026-12-12
