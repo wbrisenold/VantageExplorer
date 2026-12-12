@@ -340,6 +340,35 @@ tmux, no terminal scrollback beyond the cap.
 The collector keeps the whole buffer, so a very long session grows memory
 slowly; the transcript itself is capped.
 
+## Change set 6: the terminal tab in the strip
+
+**Problem.** The terminal sat under the places rail as a section, and the tab
+strip was a row of pills.
+
+**Objectives.** One tab strip that holds the folder tabs and a terminal tab; the
+terminal tab takes the whole body.
+
+**Requirements.**
+
+- The strip holds: the folder tabs, a `Terminal` tab, a `+` for a new tab.
+- A tab is a rounded rectangle, filled with the accent tint when active, with a
+  2px accent underline; a `×` closes it when more than one tab exists.
+- `terminalMode` hides the body row, so the terminal pane fills the whole area
+  below the strip.
+- `selectTab` leaves the terminal when it returns to a folder, even for the tab
+  that is already current.
+- `closeTabAt(index)` closes a tab that is not the current one.
+- No colour outside `Commons.Color`, `Style` and `Util.alpha`.
+
+**Acceptance criteria.** The terminal covers the whole body below the strip.
+A folder tab returns to the files. `./bin/tpl check` passes.
+
+**Exclusions.** No tab reordering or dragging, no second shell session.
+
+**Risks.** The hidden body row leaves the body with one visible child; if the
+pane is not hidden with it, the space splits in two, which was seen once and
+fixed.
+
 ## Research brief
 
 The second round used `docs/automation/research-brief.md`, recorded 2026-12-12
