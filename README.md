@@ -43,6 +43,10 @@ and reserves no space: opening it never moves or resizes them.
   a chosen app.
 - **Terminal here, copy path.** One key each, and the terminal has an icon in
   the header.
+- **A terminal tab per folder.** Opening the terminal adds a tab with its own
+  shell in the folder on screen; opening it again in that folder selects the
+  tab that is already there. The tab strip then reads `Work`, `Work`, `Pictures`
+  and so on, each with its own history.
 - **A terminal tab.** The `Terminal` tab in the strip turns the whole body
   below it into a shell in the open folder, with the command line in the
   prompt bar. The session stays alive while the panel is loaded, so closing

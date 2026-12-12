@@ -65,7 +65,7 @@ Item {
 
   function go(path) {
     if (!path) return
-    terminalMode = false
+    termIndex = -1
     recentMode = false
     cursor = 0
     query = ""
@@ -92,7 +92,7 @@ Item {
     if (index < 0 || index >= tabs.length) return
     if (index === tabIndex && !terminalMode) return
     saveTabState()
-    terminalMode = false
+    termIndex = -1
     recentMode = false
     tabIndex = index
     cursor = tabs[index].cursor || 0
@@ -103,7 +103,7 @@ Item {
 
   function openTab(path) {
     if (!path) return
-    terminalMode = false
+    termIndex = -1
     recentMode = false
     saveTabState()
     var next = tabs.slice()
@@ -531,28 +531,32 @@ Item {
     status = "Terminal opened in " + dir
   }
 
-  // ---- terminal tab ------------------------------------------------------
+  // ---- terminal sessions -------------------------------------------------
+  // One shell per terminal tab. Opening the terminal in a folder adds a tab
+  // with its own session, so each tab keeps its own folder and its own history.
 
   function quotePath(p) {
     return "'" + String(p).replace(/'/g, "'\\''") + "'"
   }
 
-  // The shell runs under script(1) so it has a pty and prints a prompt; the
-  // process stays alive while the panel is loaded, so closing the panel and
-  // opening it again keeps the same session.
-  function termStart() {
-    if (shellProc.running) return
-    termText = ""
-    termReady = false
-    shellOut.seen = 0
-    shellProc.command = ["script", "-qfc", shellBinary + " -i", "/dev/null"]
-    shellProc.stdinEnabled = true
-    shellProc.running = true
+  function activeSession() {
+    return termIndex >= 0 && termIndex < termSessions.length ? termSessions[termIndex] : null
   }
 
-  function termWrite(text) {
-    if (!shellProc.running) return
-    shellProc.write(text)
+  function sessionIndexById(id) {
+    for (var i = 0; i < termSessions.length; i++) {
+      if (termSessions[i].id === id) return i
+    }
+    return -1
+  }
+
+  function updateSessionById(id, changes) {
+    var i = sessionIndexById(id)
+    if (i < 0) return
+    var next = termSessions.slice()
+    var item = next[i]
+    for (var k in changes) item[k] = changes[k]
+    termSessions = next
   }
 
   function termClean(s) {
@@ -566,23 +570,38 @@ Item {
     return s
   }
 
-  function termAppend(data) {
-    var s = termClean(termText + data)
-    if (s.length > 60000) s = s.slice(s.length - 60000)
-    termText = s
+  function termAppendById(id, data) {
+    var i = sessionIndexById(id)
+    if (i < 0) return
+    var text = termClean(String(termSessions[i].text || "") + data)
+    if (text.length > 60000) text = text.slice(text.length - 60000)
+    updateSessionById(id, { text: text })
+  }
+
+  function termWrite(text) {
+    var session = activeSession()
+    if (!session) return
+    var proc = shellProcs[session.id]
+    if (proc && proc.running) proc.write(text)
   }
 
   function termRun(line) {
+    var session = activeSession()
+    if (!session) return
     if (!line) { termWrite("\n"); return }
-    termHistory = [line].concat(termHistory).slice(0, 50)
-    termHistoryIndex = -1
+    updateSessionById(session.id, { history: [line].concat(session.history || []).slice(0, 50), historyIndex: -1 })
     termWrite(line + "\n")
   }
 
   function termHistoryStep(delta) {
-    if (termHistory.length === 0) return
-    termHistoryIndex = Math.max(-1, Math.min(termHistory.length - 1, termHistoryIndex + delta))
-    prompt.text = termHistoryIndex < 0 ? "" : termHistory[termHistoryIndex]
+    var session = activeSession()
+    if (!session) return
+    var history = session.history || []
+    if (history.length === 0) return
+    var current = session.historyIndex === undefined ? -1 : session.historyIndex
+    var i = Math.max(-1, Math.min(history.length - 1, current + delta))
+    updateSessionById(session.id, { historyIndex: i })
+    prompt.text = i < 0 ? "" : history[i]
   }
 
   function termInterrupt() {
@@ -590,17 +609,75 @@ Item {
     status = "Interrupt sent"
   }
 
+  function termStartedById(id) {
+    updateSessionById(id, { ready: true })
+    var i = sessionIndexById(id)
+    if (i < 0) return
+    var session = termSessions[i]
+    var proc = shellProcs[id]
+    if (proc && proc.running && session.dir) proc.write("cd " + quotePath(session.dir) + "\n")
+  }
+
+  function termExitedById(id, code) {
+    updateSessionById(id, { ready: false })
+    termAppendById(id, "\n[shell exited with " + code + "]\n")
+    shellProcs[id] = null
+  }
+
+  function startShell(id) {
+    var proc = shellComp.createObject(termHost, { sessionId: id })
+    if (!proc) return
+    shellProcs[id] = proc
+    proc.command = ["script", "-qfc", shellBinary + " -i", "/dev/null"]
+    proc.stdinEnabled = true
+    proc.running = true
+  }
+
   function openTerminalTab() {
-    terminalMode = true
-    if (!shellProc.running) termStart()
+    var dir = currentPath || home
+    if (!dir) return
+    // One tab per folder: a second press selects the tab that is already there.
+    for (var i = 0; i < termSessions.length; i++) {
+      if (termSessions[i].dir === dir) {
+        termIndex = i
+        prompt.forceActiveFocus()
+        return
+      }
+    }
+    termSessionSeq = termSessionSeq + 1
+    var id = termSessionSeq
+    var next = termSessions.slice()
+    next.push({ id: id, dir: dir, title: Browse.base(dir), text: "", ready: false, history: [], historyIndex: -1 })
+    termSessions = next
+    termIndex = next.length - 1
+    startShell(id)
     prompt.forceActiveFocus()
   }
 
   function closeTerminalTab() {
-    terminalMode = false
-    inputText = ""
-    prompt.text = ""
-    card.forceActiveFocus()
+    closeTerminalAt(termIndex)
+  }
+
+  function closeTerminalAt(index) {
+    if (index < 0 || index >= termSessions.length) return
+    var session = termSessions[index]
+    var proc = shellProcs[session.id]
+    if (proc) {
+      proc.running = false
+      proc.destroy()
+      shellProcs[session.id] = null
+    }
+    var next = termSessions.slice()
+    next.splice(index, 1)
+    termSessions = next
+    if (next.length === 0) termIndex = -1
+    else if (index < termIndex) termIndex = termIndex - 1
+    else if (index === termIndex) termIndex = Math.min(index, next.length - 1)
+    if (termIndex < 0) {
+      inputText = ""
+      prompt.text = ""
+      card.forceActiveFocus()
+    }
   }
 
   // ---- free space --------------------------------------------------------
@@ -709,11 +786,11 @@ Item {
   property string freeSpace: ""
 
   // The terminal is a tab inside the panel: one shell session in a pty.
-  property bool terminalMode: false
-  property bool termReady: false
-  property string termText: ""
-  property var termHistory: []
-  property int termHistoryIndex: -1
+  property int termIndex: -1
+  property int termSessionSeq: 0
+  property var termSessions: []
+  property var shellProcs: ({})
+  readonly property bool terminalMode: termIndex >= 0
   property string shellBinary: Quickshell.env("SHELL") || "/bin/bash"
 
   function applyContentSearch(text) {
@@ -801,7 +878,6 @@ Item {
       openAt(pendingPath || home)
       pendingPath = ""
       if (pendingMode === "recent") enterRecent()
-    if (pendingMode === "terminal") openTerminalTab()
       if (pendingMode === "terminal") openTerminalTab()
       pendingMode = ""
       return
@@ -1155,45 +1231,47 @@ Item {
     }
   }
 
-  Process {
-    id: shellProc
-    command: ["true"]
-    stdinEnabled: true
-    // A collector that publishes its buffer as it grows, so the transcript
-    // follows the shell live. DataStreamParser is not creatable in QML.
-    stdout: StdioCollector {
-      id: shellOut
-      waitForEnd: false
-      property int seen: 0
-      onDataChanged: {
-        var t = this.text
-        if (t.length < seen) seen = 0
-        if (t.length > seen) {
-          root.termAppend(t.slice(seen))
-          seen = t.length
+  // One Process per terminal tab, made with a component so each session owns
+  // its own pty, its own collector and its own exit code.
+  Component {
+    id: shellComp
+
+    Process {
+      property int sessionId: -1
+      command: ["true"]
+      stdinEnabled: true
+      stdout: StdioCollector {
+        waitForEnd: false
+        property int seen: 0
+        onDataChanged: {
+          var t = this.text
+          if (t.length < seen) seen = 0
+          if (t.length > seen) {
+            root.termAppendById(sessionId, t.slice(seen))
+            seen = t.length
+          }
         }
       }
-    }
-    stderr: StdioCollector {
-      waitForEnd: false
-      property int seen: 0
-      onDataChanged: {
-        var t = this.text
-        if (t.length < seen) seen = 0
-        if (t.length > seen) {
-          root.termAppend(t.slice(seen))
-          seen = t.length
+      stderr: StdioCollector {
+        waitForEnd: false
+        property int seen: 0
+        onDataChanged: {
+          var t = this.text
+          if (t.length < seen) seen = 0
+          if (t.length > seen) {
+            root.termAppendById(sessionId, t.slice(seen))
+            seen = t.length
+          }
         }
       }
+      onStarted: root.termStartedById(sessionId)
+      onExited: function (code) { root.termExitedById(sessionId, code) }
     }
-    onStarted: {
-      root.termReady = true
-      if (root.currentPath) root.termWrite("cd " + root.quotePath(root.currentPath) + "\n")
-    }
-    onExited: function (code) {
-      root.termReady = false
-      root.termAppend("\n[shell exited with " + code + "]\n")
-    }
+  }
+
+  Item {
+    id: termHost
+    visible: false
   }
 
   Process {
@@ -1428,11 +1506,9 @@ Item {
             Text {
               id: countLabel
               anchors.centerIn: parent
-              text: root.terminalMode
-                ? (root.termReady ? "shell" : "starting…")
-                : root.busy
-                  ? "working…"
-                  : String(root.listRows.length) + (root.listRows.length === 1 ? " item" : " items")
+              text: root.busy
+                ? "working…"
+                : String(root.listRows.length) + (root.listRows.length === 1 ? " item" : " items")
               color: Commons.Color.accent
               font.family: Style.font.family
               font.pixelSize: Style.font.caption
@@ -1532,56 +1608,80 @@ Item {
             }
           }
 
-          // The terminal is a tab, not a section: it takes the whole body.
-          Rectangle {
-            id: termTab
-            Layout.preferredWidth: termTabText.implicitWidth + Style.space(38)
-            Layout.preferredHeight: Style.space(28)
-            radius: Style.space(5)
-            color: root.terminalMode
-              ? Util.alpha(Commons.Color.accent, 0.16)
-              : termTabMouse.containsMouse ? Util.alpha(Commons.Color.popups.text, 0.06) : "transparent"
+          // One tab per terminal session, each in the folder it was opened in.
+          Repeater {
+            model: root.termSessions
 
             Rectangle {
-              visible: root.terminalMode
-              anchors.left: parent.left
-              anchors.right: parent.right
-              anchors.bottom: parent.bottom
-              anchors.leftMargin: Style.space(6)
-              anchors.rightMargin: Style.space(6)
-              height: 2
-              radius: 1
-              color: Commons.Color.accent
-            }
+              required property var modelData
+              required property int index
+              readonly property bool active: index === root.termIndex
 
-            RowLayout {
-              anchors.fill: parent
-              anchors.leftMargin: Style.space(8)
-              anchors.rightMargin: Style.space(8)
-              spacing: Style.space(6)
+              Layout.preferredWidth: Math.min(Style.space(170), Math.max(Style.space(104), termTabLabel.implicitWidth + Style.space(46)))
+              Layout.preferredHeight: Style.space(28)
+              radius: Style.space(5)
+              color: active
+                ? Util.alpha(Commons.Color.accent, 0.16)
+                : termTabMouse.containsMouse ? Util.alpha(Commons.Color.popups.text, 0.06) : "transparent"
 
-              Text {
-                text: "\uf120"
-                color: root.terminalMode ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.45)
-                font.family: Style.font.family
-                font.pixelSize: Style.font.caption
+              Rectangle {
+                visible: active
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: Style.space(6)
+                anchors.rightMargin: Style.space(6)
+                height: 2
+                radius: 1
+                color: Commons.Color.accent
               }
 
-              Text {
-                id: termTabText
-                Layout.fillWidth: true
-                text: "Terminal"
-                color: root.terminalMode ? Commons.Color.popups.text : Util.alpha(Commons.Color.popups.text, 0.6)
-                font.family: Style.font.family
-                font.pixelSize: Style.font.caption
-              }
-            }
+              RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: Style.space(8)
+                anchors.rightMargin: Style.space(4)
+                spacing: Style.space(6)
 
-            MouseArea {
-              id: termTabMouse
-              anchors.fill: parent
-              hoverEnabled: true
-              onClicked: root.openTerminalTab()
+                Text {
+                  text: "\uf120"
+                  color: active ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.45)
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.caption
+                }
+
+                Text {
+                  id: termTabLabel
+                  Layout.fillWidth: true
+                  text: modelData.title
+                  elide: Text.ElideMiddle
+                  color: active ? Commons.Color.popups.text : Util.alpha(Commons.Color.popups.text, 0.6)
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.caption
+                }
+
+                Text {
+                  visible: active || termTabMouse.containsMouse
+                  text: "×"
+                  color: termTabClose.containsMouse ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.4)
+                  font.family: Style.font.family
+                  font.pixelSize: Math.round(Style.font.caption * 0.9)
+
+                  MouseArea {
+                    id: termTabClose
+                    anchors.fill: parent
+                    anchors.margins: -Style.space(4)
+                    hoverEnabled: true
+                    onClicked: root.closeTerminalAt(index)
+                  }
+                }
+              }
+
+              MouseArea {
+                id: termTabMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                onClicked: root.termIndex = index
+              }
             }
           }
 
@@ -1968,7 +2068,7 @@ Item {
               TextEdit {
                 id: termArea
                 width: termFlick.width
-                text: root.termText
+                text: root.activeSession() ? root.activeSession().text : ""
                 readOnly: true
                 selectByMouse: true
                 wrapMode: TextEdit.WrapAnywhere
