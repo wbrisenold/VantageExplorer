@@ -174,6 +174,12 @@ icon in the header opens the terminal tab; the copy icon copies a path.
 The footer also shows how much room is left on the drive, for example
 `42G free`, so a copy from a card can be sized before it starts.
 
+**Keep a note to hand.** The note button in the header, or `Ctrl+Alt+N`, opens
+a scratchpad over the panel. Type or paste text you want to keep, select part
+of it with the mouse, and `Ctrl+Enter` or `copy all` copies the whole note. The
+text saves as you type to `~/.local/share/vantageexplorer/notes.txt`, so it is
+there after a restart. `Esc` closes it.
+
 **Find something.** `/` filters the folder by name as you type. `Ctrl+F`
 searches the content with ripgrep and shows the matches with their paths.
 `Ctrl+Shift+F` searches names in the folder and up to four folders below it,
@@ -204,6 +210,8 @@ and each row shows the path from where you are.
 | `Ctrl+Alt+A` | Start an agent in this folder in a terminal window |
 | `Space` / `Shift+↑` `Shift+↓` | Pick a row / extend the picked range |
 | `Ctrl+L` / `Alt+Left` `Alt+Right` | Type a path / back and forward |
+| `Ctrl+Alt+N` | Open or close the notes area |
+| `Ctrl+Enter` | In notes: copy all of the text |
 | `Ctrl+Z` | Undo the last trash, move, rename or paste |
 | Drag a row | Move the file into the folder or place under the pointer |
 | `.` | Show hidden files |

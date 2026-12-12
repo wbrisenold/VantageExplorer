@@ -1269,6 +1269,50 @@ Item {
   // of their own, so they survive a shell restart and a plugin update.
   property var pins: []
   property var mountPlaces: []
+  // A small scratchpad: text kept on disk so it survives a restart.
+  property bool notesOpen: false
+  property string notesText: ""
+  property string notesFile: ""
+  property string notesNote: ""
+
+  function loadNotes() {
+    notesLoad.command = ["cat", notesFile]
+    notesLoad.running = true
+  }
+
+  function applyNotes(text) {
+    notesText = text
+    notesEdit.text = text
+  }
+
+  function saveNotes() {
+    if (!notesFile) return
+    var dir = notesFile.substring(0, notesFile.lastIndexOf("/"))
+    notesSave.command = ["sh", "-c", "mkdir -p \"$1\" && printf '%s' \"$2\" > \"$3\"", "sh", dir, notesText, notesFile]
+    notesSave.running = true
+  }
+
+  function openNotes() {
+    notesOpen = true
+    notesEdit.text = notesText
+    notesEdit.forceActiveFocus()
+  }
+
+  function closeNotes() {
+    notesOpen = false
+    notesSaveTimer.stop()
+    saveNotes()
+    card.forceActiveFocus()
+  }
+
+  function copyNotes() {
+    if (notesText === "") { notesNote = "nothing to copy"; return }
+    copyProc.command = ["wl-copy", "--", notesText]
+    copyProc.running = true
+    notesNote = "copied to clipboard"
+    notesNoteTimer.restart()
+  }
+
   property string pinsFile: ""
 
   // The last folder and tabs, so a shell restart does not send the user back
@@ -1480,6 +1524,15 @@ Item {
   // ---- keys --------------------------------------------------------------
 
   function handleKey(event) {
+    if (notesOpen) {
+      if (event.key === Qt.Key_Escape) { closeNotes(); event.accepted = true; return }
+      if ((event.modifiers & Qt.ControlModifier) !== 0 && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+        copyNotes()
+        event.accepted = true
+        return
+      }
+      return
+    }
     var key = event.key
     var ctrl = (event.modifiers & Qt.ControlModifier) !== 0
     var shift = (event.modifiers & Qt.ShiftModifier) !== 0
@@ -1507,6 +1560,7 @@ Item {
         return
       }
     }
+    if (!terminalMode && ctrl && alt && key === Qt.Key_N) { openNotes(); event.accepted = true; return }
     if (!terminalMode && ctrl && key === Qt.Key_Z) { undoLast(); event.accepted = true; return }
     if (!terminalMode && ctrl && key === Qt.Key_L) { startPathEdit(); event.accepted = true; return }
     if (!terminalMode && alt && key === Qt.Key_Left) { back(); event.accepted = true; return }
@@ -1605,6 +1659,8 @@ Item {
 
   function close() {
     opened = false
+    if (notesOpen) closeNotes()
+    else if (notesText !== "") saveNotes()
     flushSession()
     openWith = []
     agents = []
@@ -1628,6 +1684,8 @@ Item {
         root.pinsFile = root.home + "/.local/share/vantageexplorer/pins.json"
         pinsLoad.command = ["cat", root.pinsFile]
         pinsLoad.running = true
+        root.notesFile = root.home + "/.local/share/vantageexplorer/notes.txt"
+        root.loadNotes()
         root.sessionFile = root.home + "/.local/share/vantageexplorer/session.json"
         sessionLoad.command = ["cat", root.sessionFile]
         sessionLoad.running = true
@@ -1880,6 +1938,17 @@ Item {
   }
 
   Process {
+    id: notesLoad
+    command: ["true"]
+    stdout: StdioCollector { onStreamFinished: root.applyNotes(this.text) }
+  }
+
+  Process { id: notesSave; command: ["true"] }
+
+  Timer { id: notesSaveTimer; interval: 600; repeat: false; onTriggered: root.saveNotes() }
+  Timer { id: notesNoteTimer; interval: 1400; repeat: false; onTriggered: root.notesNote = "" }
+
+  Process {
     id: pathCheckProc
     command: ["true"]
     onExited: function (code) { root.applyPathCheck(code) }
@@ -2003,6 +2072,28 @@ Item {
               anchors.fill: parent
               hoverEnabled: true
               onClicked: root.copyPath()
+            }
+          }
+
+          Rectangle {
+            Layout.preferredWidth: Style.space(22)
+            Layout.preferredHeight: Style.space(22)
+            radius: Style.space(6)
+            color: notesMouse.containsMouse ? Util.alpha(Commons.Color.accent, 0.18) : "transparent"
+
+            Text {
+              anchors.centerIn: parent
+              text: "\uf249"
+              color: root.notesOpen ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.7)
+              font.family: Style.font.family
+              font.pixelSize: Style.font.caption
+            }
+
+            MouseArea {
+              id: notesMouse
+              anchors.fill: parent
+              hoverEnabled: true
+              onClicked: root.notesOpen ? root.closeNotes() : root.openNotes()
             }
           }
 
@@ -2844,7 +2935,121 @@ Item {
           }
         }
 
-    }
+  
+      // A scratchpad over the panel: text you keep for pasting elsewhere.
+      Rectangle {
+        id: notesPanel
+        visible: root.notesOpen
+        anchors.fill: parent
+        anchors.margins: Style.space(10)
+        anchors.topMargin: Style.space(46)
+        radius: Style.space(8)
+        // Solid, so the listing behind never shows through the notes.
+        color: Commons.Color.background
+        border.width: 1
+        border.color: Util.alpha(Commons.Color.accent, 0.55)
+        z: 60
+
+        RowLayout {
+          id: notesHead
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.top: parent.top
+          anchors.margins: Style.space(10)
+          height: Style.space(22)
+          spacing: Style.space(8)
+
+          Text {
+            text: "Notes"
+            color: Commons.Color.popups.text
+            font.family: Style.font.family
+            font.pixelSize: Style.font.body
+            font.bold: true
+          }
+
+          Text {
+            Layout.fillWidth: true
+            text: root.notesNote !== "" ? root.notesNote : "^enter copies all · esc closes · saved as you type"
+            elide: Text.ElideRight
+            color: Util.alpha(Commons.Color.popups.text, 0.45)
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+          }
+
+          Rectangle {
+            Layout.preferredHeight: Style.space(22)
+            Layout.preferredWidth: copyAllLabel.implicitWidth + Style.space(16)
+            radius: Style.space(5)
+            color: copyAllMouse.containsMouse ? Util.alpha(Commons.Color.accent, 0.28) : Util.alpha(Commons.Color.accent, 0.14)
+
+            Text {
+              id: copyAllLabel
+              anchors.centerIn: parent
+              text: "copy all"
+              color: Commons.Color.accent
+              font.family: Style.font.family
+              font.pixelSize: Style.font.caption
+            }
+
+            MouseArea {
+              id: copyAllMouse
+              anchors.fill: parent
+              hoverEnabled: true
+              onClicked: root.copyNotes()
+            }
+          }
+        }
+
+        Flickable {
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.top: notesHead.bottom
+          anchors.bottom: parent.bottom
+          anchors.leftMargin: Style.space(10)
+          anchors.rightMargin: Style.space(10)
+          anchors.topMargin: Style.space(6)
+          anchors.bottomMargin: Style.space(10)
+          clip: true
+          contentWidth: width
+          contentHeight: Math.max(height, notesEdit.contentHeight)
+          boundsBehavior: Flickable.StopAtBounds
+
+          Text {
+            visible: notesEdit.text === ""
+            text: "Keep a line or a whole block here. Select and copy, or press ^enter."
+            color: Util.alpha(Commons.Color.popups.text, 0.35)
+            font.family: Style.font.family
+            font.pixelSize: Style.font.body
+          }
+
+          TextEdit {
+            id: notesEdit
+            width: parent.width
+            textFormat: TextEdit.PlainText
+            wrapMode: TextEdit.WrapAtWordBoundaryOrAnywhere
+            selectByMouse: true
+            persistentSelection: true
+            color: Commons.Color.popups.text
+            selectionColor: Util.alpha(Commons.Color.accent, 0.35)
+            font.family: Style.font.family
+            font.pixelSize: Style.font.body
+            onTextChanged: {
+              root.notesText = text
+              notesSaveTimer.restart()
+            }
+            Keys.onPressed: function (event) {
+              if (event.key === Qt.Key_Escape) {
+                root.closeNotes()
+                event.accepted = true
+              } else if ((event.modifiers & Qt.ControlModifier) !== 0 && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+                root.copyNotes()
+                event.accepted = true
+              }
+            }
+          }
+        }
+      }
+  }
 
   ShellIpc {
     target: "wbrisenold.vantageexplorer"

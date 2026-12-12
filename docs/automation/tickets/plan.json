@@ -151,6 +151,17 @@
       ],
       "file": "docs/automation/tickets/19-drop-on-tabs.md",
       "issue": ""
+    },
+    {
+      "id": "20",
+      "title": "Notes area",
+      "what": "A small scratchpad over the panel: plain text kept on disk, saved as you type, copied whole with Ctrl+Enter, opened with Ctrl+Alt+N or the header note button.",
+      "acceptance": "- Notes survive a restart.\n- The file matches the typed text.\n- Ctrl+Enter copies all.\n- `./bin/tpl check` passes.",
+      "blocked_by": [
+        "18"
+      ],
+      "file": "docs/automation/tickets/20-notes.md",
+      "issue": ""
     }
   ],
   "order": [
