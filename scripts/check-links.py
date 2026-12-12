@@ -13,7 +13,7 @@ IGNORE_PREFIXES = ("http://", "https://", "mailto:", "tel:", "#")
 def markdown_files(root: Path):
     for path in root.rglob("*.md"):
         parts = set(path.parts)
-        if parts & {".git", "node_modules", ".venv", "target"}:
+        if parts & {".git", "node_modules", ".venv", "target", ".cache"}:
             continue
         if ".agents" in path.parts:
             continue  # installed and custom skills keep their own links

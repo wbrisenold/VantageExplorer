@@ -45,7 +45,7 @@ place, and does the file actions in the active theme.
 - `Explorer.qml` is the panel entry. It is an `Item` with
   `property bool opened`, `function open(payloadJson)` and `function close()`,
   and it owns its own window, as `omarchy.osd` does.
-- The window is a right-edge floating panel, 560 logical pixels wide, full
+- The window is a right-edge floating panel, 620 logical pixels wide, full
   height minus the gaps out. It takes exclusive keyboard focus while open and
   closes on `Escape`.
 - `omarchy plugin validate .` passes.

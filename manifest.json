@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "wbrisenold.omaexplorer",
+  "name": "OmaExplorer",
+  "version": "0.1.0",
+  "author": "wbrisenold",
+  "license": "MIT",
+  "repository": "https://github.com/wbrisenold/OmaExplorer",
+  "minOmarchyVersion": "4.0.2",
+  "description": "A floating file explorer panel for the Omarchy desktop: browse folders and removable drives, preview files, search by name or content, and copy, move, rename or trash them. It follows the active theme.",
+  "kinds": ["panel"],
+  "keepLoaded": true,
+  "entryPoints": {
+    "panel": "Explorer.qml"
+  }
+}

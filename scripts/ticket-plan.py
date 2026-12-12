@@ -131,7 +131,10 @@ def write_plan(tickets, order, out_dir):
             ),
             encoding="utf-8",
         )
-        ticket["file"] = str(path)
+        try:
+            ticket["file"] = str(path.resolve().relative_to(Path.cwd()))
+        except ValueError:
+            ticket["file"] = str(path)
         ticket["issue"] = ""
         written.append(ticket)
     frontier = [
