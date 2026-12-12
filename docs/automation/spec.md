@@ -308,6 +308,38 @@ no remote filesystem free space, no deep content search.
 `df` may fail on a stale mount; the footer then shows nothing. A deep search on
 a huge tree can take a moment; the search is bounded to depth four.
 
+## Change set 5: the terminal tab
+
+**Problem.** The terminal was a second window, not part of the panel.
+
+**Objectives.** A shell inside the panel, in place of the list and the preview,
+with the panel's prompt bar as its command line.
+
+**Requirements.**
+
+- The shell runs as `script -qfc "$SHELL -i" /dev/null`, so it has a pty.
+- Output streams through a `StdioCollector` with `waitForEnd: false`; the
+  transcript strips ANSI escapes, carriage returns and control bytes, and keeps
+  its last 60 000 characters.
+- `termRun` writes a line and records it in the history; `termHistoryStep`
+  walks the history; `termInterrupt` writes `Ctrl+C`.
+- The terminal pane replaces the list and the preview; `Esc` closes it and
+  `openTerminalTab()` focuses the prompt bar.
+- `Ctrl+Shift+T` still opens a terminal window; `mode: terminal` in the IPC
+  payload opens the tab.
+- No colour outside `Commons.Color`, `Style` and `Util.alpha`.
+
+**Acceptance criteria.** A command typed in the bar shows its output in the
+panel; the shell starts in the open folder; the session survives a tab close;
+`./bin/tpl check` passes.
+
+**Exclusions.** No full-screen app support inside the tab, no ANSI colour, no
+tmux, no terminal scrollback beyond the cap.
+
+**Risks.** A full-screen app draws noise until it exits; the README says so.
+The collector keeps the whole buffer, so a very long session grows memory
+slowly; the transcript itself is capped.
+
 ## Research brief
 
 The second round used `docs/automation/research-brief.md`, recorded 2026-12-12

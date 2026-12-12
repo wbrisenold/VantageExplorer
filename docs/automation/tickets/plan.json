@@ -52,6 +52,17 @@
       ],
       "file": "docs/automation/tickets/05-persistent-terminal-free-space-deep-name-search.md",
       "issue": ""
+    },
+    {
+      "id": "06",
+      "title": "The terminal tab",
+      "what": "A shell inside the panel that takes the place of the list and the preview, with\nthe prompt bar as its command line, a transcript with no escape codes, history\non `Up` and `Down`, `Ctrl+C` to interrupt and `Esc` to go back.",
+      "acceptance": "- A command typed in the bar shows its output in the panel.\n- The shell starts in the open folder.\n- Closing and reopening the tab keeps the same shell session.\n- `./bin/tpl check` passes.",
+      "blocked_by": [
+        "05"
+      ],
+      "file": "docs/automation/tickets/06-the-terminal-tab.md",
+      "issue": ""
     }
   ],
   "order": [
@@ -59,9 +70,10 @@
     "02",
     "03",
     "04",
-    "05"
+    "05",
+    "06"
   ],
   "frontier": [
-    "05"
+    "06"
   ]
 }
