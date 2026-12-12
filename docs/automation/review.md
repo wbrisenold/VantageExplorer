@@ -1,6 +1,4 @@
-Explorer.qml:529 low: the startup cd line shows twice before the first prompt, because the pty echoes the write before the shell draws its prompt.
-Explorer.qml:544 medium: no ANSI colour, so a coloured prompt or ls --color comes out plain and a red error looks like any other line.
-Explorer.qml:1139 medium: a full-screen app started in the tab writes cursor moves that the stripper turns into noise, and the noise stays until the app exits.
-Explorer.qml:1139 low: the collector keeps the whole output while the transcript is capped at 60 000 characters, so a long session still grows the buffer.
-Explorer.qml:561 low: the history and the shell live in memory only, so a plugin reload loses both.
-Explorer.qml:561 low: Ctrl+C in the prompt is taken as an interrupt, so the usual copy shortcut does not work on the input line while the tab is open.
+Explorer.qml:1446 medium: the tab strip does not scroll or shrink past its minimum, so many folder tabs push the Terminal tab and the plus button out of the panel; ticket 09 records the fix.
+Explorer.qml:104 low: openTab does not check for a folder that is already open, so the plus button can add a second tab on the same folder.
+Explorer.qml:119 low: the last tab cannot be closed, and the close button only shows on the active tab or on hover, so a single-tab panel looks like it has no close action.
+Explorer.qml:1937 low: the terminal keeps its folder from the first open, so switching folder tabs and coming back attaches a shell that is still in the old folder.
