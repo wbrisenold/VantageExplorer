@@ -649,6 +649,9 @@ Item {
   }
 
   function submitInput() {
+    // Agent mode wins over terminal mode: an agent is a full-screen program and
+    // needs its own window, so its name never goes down the line-based shell.
+    if (inputMode === "agents") { launchAgent(prompt.text); return }
     if (terminalMode) {
       var cmd = prompt.text
       prompt.text = ""
@@ -660,7 +663,6 @@ Item {
     if (inputMode === "filter") { query = value; rebuild(); endInput(); return }
     if (inputMode === "content") { startContentSearch(value); return }
     if (inputMode === "deep") { startDeepSearch(value); return }
-    if (inputMode === "agents") { launchAgent(value); return }
     if (inputMode === "mkdir") { makeFolder(value); return }
     if (inputMode === "rename") { renameTo(value); return }
     if (inputMode === "confirm") { resolveConfirm(value.toLowerCase() === "y" || value.toLowerCase() === "yes"); return }
@@ -970,6 +972,12 @@ Item {
     var session = activeSession()
     if (!session) return
     if (!line) { termWrite("\n"); return }
+    var agent = agentNameInLine(line)
+    if (agent) {
+      launchAgent(agent, session.dir, true)
+      status = agent + " opened in a terminal window"
+      return
+    }
     updateSessionById(session.id, { history: [line].concat(session.history || []).slice(0, 50), historyIndex: -1 })
     termWrite(line + "\n")
   }
@@ -1181,23 +1189,31 @@ Item {
     }
   }
 
-  function agentArgv(name) {
+  // The panel's own terminal is line based, so an agent typed there is handed
+  // to a real terminal window instead of failing to draw.
+  function agentNameInLine(line) {
+    var first = (line || "").trim().split(/\s+/)[0]
+    var known = ["claude", "codex", "freebuff", "opencode", "aider", "gemini", "cursor-agent"]
+    return known.indexOf(first) >= 0 ? first : ""
+  }
+
+  function agentArgv(name, dir) {
     var cmd = (name || "").trim()
     if (cmd === "") cmd = agentDefault
     if (cmd === "") return []
     for (var i = 0; i < agents.length; i++) {
       if (agents[i].name === cmd) { cmd = agents[i].path; break }
     }
-    return ["omarchy-launch-terminal", "--dir=" + currentPath, cmd]
+    return ["omarchy-launch-terminal", "--dir=" + (dir || currentPath), cmd]
   }
 
-  function launchAgent(name) {
-    var argv = agentArgv(name)
+  function launchAgent(name, dir, keepInput) {
+    var argv = agentArgv(name, dir)
     if (argv.length === 0) { status = "Name an agent, for example codex"; return }
     launcher.command = argv
     launcher.startDetached()
-    status = Browse.base(argv[argv.length - 1]) + " started in " + currentPath
-    endInput()
+    status = Browse.base(argv[argv.length - 1]) + " started in " + (dir || currentPath)
+    if (!keepInput) endInput()
   }
 
   // ---- content search ----------------------------------------------------
@@ -2184,6 +2200,9 @@ Item {
               }
 
               RowLayout {
+                // Above the tab's own MouseArea, or the close glyph never gets
+                // the click and the tab just selects itself.
+                z: 2
                 anchors.fill: parent
                 anchors.leftMargin: Style.space(8)
                 anchors.rightMargin: Style.space(4)
@@ -2229,7 +2248,12 @@ Item {
                 id: tabMouse
                 anchors.fill: parent
                 hoverEnabled: true
-                onClicked: root.selectTab(index)
+                onClicked: function (mouse) {
+                  // The × sits at the right edge. A click there closes even if
+                  // this area is the one that receives it.
+                  if (mouse.x > width - Style.space(26)) root.closeTabAt(index)
+                  else root.selectTab(index)
+                }
               }
             }
           }
@@ -2265,6 +2289,7 @@ Item {
               }
 
               RowLayout {
+                z: 2
                 anchors.fill: parent
                 anchors.leftMargin: Style.space(8)
                 anchors.rightMargin: Style.space(4)
@@ -2307,7 +2332,10 @@ Item {
                 id: termTabMouse
                 anchors.fill: parent
                 hoverEnabled: true
-                onClicked: root.termIndex = index
+                onClicked: function (mouse) {
+                  if (mouse.x > width - Style.space(26)) root.closeTerminalAt(index)
+                  else root.termIndex = index
+                }
               }
             }
           }

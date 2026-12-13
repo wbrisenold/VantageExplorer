@@ -162,6 +162,17 @@
       ],
       "file": "docs/automation/tickets/20-notes.md",
       "issue": ""
+    },
+    {
+      "id": "21",
+      "title": "Tab close by mouse, agent in the terminal tab",
+      "what": "Lift the tab row above the tab click area so \u00d7 receives the click, close on a right-edge click, and send an agent name from the terminal tab to a real terminal window.",
+      "acceptance": "- \u00d7 closes the tab.\n- Ctrl+Alt+A from the terminal tab launches.\n- An agent name typed in the tab opens a window.\n- `./bin/tpl check` passes.",
+      "blocked_by": [
+        "19"
+      ],
+      "file": "docs/automation/tickets/21-tab-click-and-agent.md",
+      "issue": ""
     }
   ],
   "order": [

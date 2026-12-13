@@ -63,7 +63,9 @@ and reserves no space: opening it never moves or resizes them.
   a terminal window: `codex`, `freebuff`, `opencode`, `claude`, `aider` or
   `gemini`, whichever is installed. Type another name in the prompt to start
   that one instead. Agents need a real terminal, so they do not run in the
-  line-based tab inside the panel.
+  line-based tab inside the panel: type an agent name there and it opens in a
+  terminal window in that folder, and `Ctrl+Alt+A` works from the terminal tab
+  too.
 - **Terminal here, copy path.** One key each, and the terminal has an icon in
   the header.
 - **A terminal tab per folder.** Opening the terminal adds a tab with its own
