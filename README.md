@@ -62,10 +62,10 @@ and reserves no space: opening it never moves or resizes them.
 - **Agent here.** `Ctrl+Alt+A` starts an agent CLI in the folder on screen, in
   a terminal window: `codex`, `freebuff`, `opencode`, `claude`, `aider` or
   `gemini`, whichever is installed. Type another name in the prompt to start
-  that one instead. Agents need a real terminal, so they do not run in the
-  line-based tab inside the panel: type an agent name there and it opens in a
-  terminal window in that folder, and `Ctrl+Alt+A` works from the terminal tab
-  too.
+  that one instead. An agent also runs inside the terminal tab, because that
+  tab is a real terminal: type `codex` or `claude` there and it starts in the
+  panel. `Ctrl+Alt+A` works from the terminal tab too, and it opens the agent
+  in a separate window.
 - **Terminal here, copy path.** One key each, and the terminal has an icon in
   the header.
 - **A terminal tab per folder.** Opening the terminal adds a tab with its own
@@ -73,11 +73,13 @@ and reserves no space: opening it never moves or resizes them.
   tab that is already there. The tab strip then reads `Work`, `Work`, `Pictures`
   and so on, each with its own history.
 - **A terminal tab.** The `Terminal` tab in the strip turns the whole body
-  below it into a shell in the open folder, with the command line in the
-  prompt bar. The session stays alive while the panel is loaded, so closing
-  and opening the panel keeps the shell, its history and its folder. `Esc`
-  goes back to the folder tab. It runs `script(1)` and a normal command line,
-  so a full-screen app such as `vim` or `htop` needs `Ctrl+Shift+T` instead.
+  below it into a real shell in the open folder: a pty, a full screen and
+  colour, so `vim`, `htop` and an agent CLI run inside the panel. `TERM` and
+  `COLORTERM` are set, so colour and cursor keys work. Each terminal tab keeps
+  its own shell while the plugin is loaded. `Ctrl+Alt+T` leaves the terminal
+  tab and `Ctrl+Q` closes the panel, even while the shell has the keys. If the
+  Kwi module is missing, the tab keeps a plain text view and still runs
+  commands.
 - **Free space in the footer.** The room left on the folder's drive, refreshed
   with every listing.
 - **Deep name search.** `Ctrl+Shift+F` finds a name up to four folders down and
@@ -112,6 +114,19 @@ omarchy bar put wbrisenold.vantageexplorer --after omarchy.agents
 
 `omarchy bar move wbrisenold.vantageexplorer` moves it to another section or
 position. `omarchy plugin remove wbrisenold.vantageexplorer` removes it again.
+
+The plugin folder needs `KwiTerminal.qml` next to `Explorer.qml`. That file is
+the real terminal. Keep the two files together when you copy the plugin by
+hand. The folder holds:
+
+```
+Explorer.qml      KwiTerminal.qml     manifest.json
+BarWidget.qml     Browse.js           model/
+```
+
+The real terminal needs the KDE Kwi QML module. On Arch, build `kwi-git` from
+the AUR; it also needs `kirigami-app-components`. Without that module the
+plugin still loads, and the terminal tab shows the plain text view instead.
 
 ## How to use it
 
@@ -165,13 +180,14 @@ file to open it.
 move leaves the source in place.
 
 **Take the folder with you.** Click the `Terminal` tab, or press `Ctrl+Alt+T`:
-the whole body below the strip becomes a shell in the folder on screen, and the
-bar at the bottom takes the command. `Enter` runs it, `Up` and `Down` walk the
-history, `Ctrl+C` stops a job and `Esc` returns to the folder tab. The session
-survives a panel close, because it lives as long as the plugin is loaded.
-`Ctrl+Shift+T` opens a full terminal window in the folder for `vim`, `htop` and
-the like. `Ctrl+Shift+C` copies the full path of the selection. The terminal
-icon in the header opens the terminal tab; the copy icon copies a path.
+the whole body below the strip becomes a real shell in the folder on screen,
+and the keys go to it. `vim`, `htop` and an agent CLI run there, with colour
+and a full screen. `Ctrl+Alt+T` leaves the terminal tab and returns to the
+folder tab; `Ctrl+Q` closes the panel. Both keys work while the shell has the
+keys, so `Esc` and `Ctrl+C` still reach the program. `Ctrl+Shift+T` opens a
+separate terminal window in the folder instead; `Ctrl+Shift+C` copies the full
+path of the selection. The terminal icon in the header opens the terminal tab;
+the copy icon copies a path.
 
 The footer also shows how much room is left on the drive, for example
 `42G free`, so a copy from a card can be sized before it starts.
@@ -208,7 +224,8 @@ and each row shows the path from where you are.
 | `Ctrl+O` | Open with a chosen app |
 | `Ctrl+P` / `Ctrl+Shift+P` | Pin the selection / pin the open folder |
 | `Ctrl+Shift+T` / `Ctrl+Shift+C` | Terminal here / copy path |
-| `Ctrl+Alt+T` | Open the terminal tab in the panel |
+| `Ctrl+Alt+T` | Open the terminal tab; close it while the terminal has the keys |
+| `Ctrl+Q` | Close the panel from the terminal tab |
 | `Ctrl+Alt+A` | Start an agent in this folder in a terminal window |
 | `Space` / `Shift+↑` `Shift+↓` | Pick a row / extend the picked range |
 | `Ctrl+L` / `Alt+Left` `Alt+Right` | Type a path / back and forward |
