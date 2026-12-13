@@ -1013,15 +1013,14 @@ Item {
     shellProcs[id] = null
   }
 
+  // A terminal tab gets the real terminal, or the text view when it cannot start.
   function startShell(id) {
     var i = sessionIndexById(id)
     if (i < 0) return
-    if (kwiReady) {
-      kwiLoader.item.start(id, termSessions[i].dir, shellBinary)
-      kwiLoader.item.show(id)
-      return
-    }
-    startTextShell(id)
+    var session = kwiReady ? kwiLoader.item.start(termSessions[i].dir, shellBinary) : null
+    if (!session) { startTextShell(id); return }
+    updateSessionById(id, { kwi: session })
+    kwiLoader.item.show(session)
   }
 
   function startTextShell(id) {
@@ -1034,25 +1033,16 @@ Item {
     proc.running = true
   }
 
-  function kwiStatus(status) {
-    if (status === Loader.Error) { kwiFailed = true; return }
-    if (status !== Loader.Ready) return
-    kwiFailed = false
-    showTermSession()
-  }
-
   // Point the visible terminal at the tab that is on screen.
   function showTermSession() {
     var session = activeSession()
-    if (!session || !kwiReady) return
-    kwiLoader.item.show(session.id)
+    if (!session || !session.kwi) return false
+    return kwiLoader.item.show(session.kwi)
   }
 
   // Keys go to the real terminal when it is up, else to the command line.
   function focusTermInput() {
-    var session = activeSession()
-    if (session && kwiReady) { kwiLoader.item.show(session.id); return }
-    prompt.forceActiveFocus()
+    if (!showTermSession()) prompt.forceActiveFocus()
   }
 
   function openTerminalTab() {
@@ -1085,7 +1075,7 @@ Item {
   function closeTerminalAt(index) {
     if (index < 0 || index >= termSessions.length) return
     var session = termSessions[index]
-    if (kwiReady && kwiLoader.item) kwiLoader.item.stop(session.id)
+    if (session.kwi && kwiLoader.item) kwiLoader.item.stop(session.kwi)
     var proc = shellProcs[session.id]
     if (proc) {
       proc.running = false
@@ -1273,10 +1263,9 @@ Item {
   readonly property bool terminalMode: termIndex >= 0
   property string shellBinary: Quickshell.env("SHELL") || "/bin/bash"
   // The real terminal (KDE Kwi). `kwiReady` means its file loaded, so the tab
-  // draws it. If the module is missing, `kwiFailed` is set and the tab keeps
-  // the plain text view, with the same shell behind it.
-  property bool kwiFailed: false
-  readonly property bool kwiReady: !kwiFailed && kwiLoader.status === Loader.Ready && kwiLoader.item !== null
+  // draws it. If the module is missing the loader fails and the tab keeps the
+  // plain text view, with the same shell behind it.
+  readonly property bool kwiReady: kwiLoader.status === Loader.Ready && kwiLoader.item !== null
 
   onTermIndexChanged: root.showTermSession()
 
@@ -2845,7 +2834,7 @@ Item {
               active: true
               asynchronous: false
               source: "KwiTerminal.qml"
-              onStatusChanged: root.kwiStatus(status)
+              onStatusChanged: if (status === Loader.Ready) root.showTermSession()
             }
           }
         }
