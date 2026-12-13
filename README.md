@@ -98,7 +98,7 @@ The Recent view, with the paths relative to your home folder:
 
 ![Recent view](docs/screenshots/recent.png)
 
-![The terminal tab inside the panel](docs/screenshots/terminal.png)
+![The terminal tab running nvim inside the panel](docs/screenshots/terminal.png)
 
 ## Install
 
