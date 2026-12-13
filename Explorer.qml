@@ -65,7 +65,7 @@ Item {
     return Math.max(Style.space(72), Math.min(Style.space(160), w))
   }
   readonly property int placeHeight: Style.space(24)
-  readonly property bool promptVisible: terminalMode || (inputMode !== "none" && inputMode !== "openwith" && inputMode !== "path")
+  readonly property bool promptVisible: (terminalMode && !kwiReady) || (inputMode !== "none" && inputMode !== "openwith" && inputMode !== "path")
 
   // ---- state -------------------------------------------------------------
 
@@ -1014,12 +1014,45 @@ Item {
   }
 
   function startShell(id) {
+    var i = sessionIndexById(id)
+    if (i < 0) return
+    if (kwiReady) {
+      kwiLoader.item.start(id, termSessions[i].dir, shellBinary)
+      kwiLoader.item.show(id)
+      return
+    }
+    startTextShell(id)
+  }
+
+  function startTextShell(id) {
     var proc = shellComp.createObject(termHost, { sessionId: id })
     if (!proc) return
     shellProcs[id] = proc
-    proc.command = ["script", "-qfc", shellBinary + " -i", "/dev/null"]
+    // TERM lets vim start in the text view too; `script` gives it a pty.
+    proc.command = ["script", "-qfc", "TERM=xterm-256color exec " + shellBinary + " -i", "/dev/null"]
     proc.stdinEnabled = true
     proc.running = true
+  }
+
+  function kwiStatus(status) {
+    if (status === Loader.Error) { kwiFailed = true; return }
+    if (status !== Loader.Ready) return
+    kwiFailed = false
+    showTermSession()
+  }
+
+  // Point the visible terminal at the tab that is on screen.
+  function showTermSession() {
+    var session = activeSession()
+    if (!session || !kwiReady) return
+    kwiLoader.item.show(session.id)
+  }
+
+  // Keys go to the real terminal when it is up, else to the command line.
+  function focusTermInput() {
+    var session = activeSession()
+    if (session && kwiReady) { kwiLoader.item.show(session.id); return }
+    prompt.forceActiveFocus()
   }
 
   function openTerminalTab() {
@@ -1031,7 +1064,7 @@ Item {
       if (termSessions[i].dir === dir) {
         termIndex = i
         Qt.callLater(root.revealTab)
-        prompt.forceActiveFocus()
+        focusTermInput()
         return
       }
     }
@@ -1042,7 +1075,7 @@ Item {
     termSessions = next
     termIndex = next.length - 1
     startShell(id)
-    prompt.forceActiveFocus()
+    focusTermInput()
   }
 
   function closeTerminalTab() {
@@ -1052,6 +1085,7 @@ Item {
   function closeTerminalAt(index) {
     if (index < 0 || index >= termSessions.length) return
     var session = termSessions[index]
+    if (kwiReady && kwiLoader.item) kwiLoader.item.stop(session.id)
     var proc = shellProcs[session.id]
     if (proc) {
       proc.running = false
@@ -1238,6 +1272,13 @@ Item {
   property var shellProcs: ({})
   readonly property bool terminalMode: termIndex >= 0
   property string shellBinary: Quickshell.env("SHELL") || "/bin/bash"
+  // The real terminal (KDE Kwi). `kwiReady` means its file loaded, so the tab
+  // draws it. If the module is missing, `kwiFailed` is set and the tab keeps
+  // the plain text view, with the same shell behind it.
+  property bool kwiFailed: false
+  readonly property bool kwiReady: !kwiFailed && kwiLoader.status === Loader.Ready && kwiLoader.item !== null
+
+  onTermIndexChanged: root.showTermSession()
 
   function applyContentSearch(text) {
     var found = []
@@ -1564,7 +1605,9 @@ Item {
 
     if (ctrl && alt && key === Qt.Key_T) { openTerminalTab(); event.accepted = true; return }
     if (ctrl && alt && key === Qt.Key_A) { openAgents(); event.accepted = true; return }
-    if (terminalMode) {
+    // With the real terminal up the shell gets its own keys, so Esc still
+    // reaches vim. Its shortcuts are on the card below.
+    if (terminalMode && !kwiReady) {
       if (key === Qt.Key_Escape) { closeTerminalTab(); event.accepted = true; return }
       if (ctrl && key === Qt.Key_C) { termInterrupt(); event.accepted = true; return }
       if (ctrl && key === Qt.Key_Q) { close(); event.accepted = true; return }
@@ -2016,6 +2059,19 @@ Item {
       opacity: root.opened ? 1 : 0
 
       Keys.onPressed: function (event) { root.handleKey(event) }
+
+      // The real terminal holds the keyboard, so the way out is a shortcut.
+      Shortcut {
+        sequence: "Ctrl+Alt+T"
+        enabled: root.opened && root.terminalMode && root.kwiReady
+        onActivated: root.closeTerminalTab()
+      }
+
+      Shortcut {
+        sequence: "Ctrl+Q"
+        enabled: root.opened && root.terminalMode && root.kwiReady
+        onActivated: root.close()
+      }
 
       MouseArea { anchors.fill: parent }
 
@@ -2754,6 +2810,7 @@ Item {
 
             Flickable {
               id: termFlick
+              visible: !root.kwiReady
               Layout.fillWidth: true
               Layout.fillHeight: true
               clip: true
@@ -2776,6 +2833,19 @@ Item {
               }
 
               onContentHeightChanged: contentY = Math.max(0, contentHeight - height)
+            }
+
+            // The real terminal, in its own file: if the Kwi module is missing,
+            // only this loader fails and the text view above stays.
+            Loader {
+              id: kwiLoader
+              Layout.fillWidth: true
+              Layout.fillHeight: true
+              visible: root.kwiReady
+              active: true
+              asynchronous: false
+              source: "KwiTerminal.qml"
+              onStatusChanged: root.kwiStatus(status)
             }
           }
         }
@@ -2836,6 +2906,7 @@ Item {
             ? (root.dropHint !== "" ? root.dropHint : "drop on a folder or a place")
             : root.status !== "" ? root.status + (root.journalHint() !== "" ? " · " + root.journalHint() : "")
             : root.cappedFrom > root.listRows.length ? "showing " + root.listRows.length + " of " + root.cappedFrom + " · type / to narrow"
+            : root.terminalMode && root.kwiReady ? "type in the shell · ^⌥t back to files · ^q close"
             : root.terminalMode ? "enter runs · up/down history · ^c stops · esc back to files"
             : root.journalHint() !== "" ? root.journalHint()
             : "j/k move · space pick · shift+↑↓ · ^l path · ⌥←→ history · del trash · ^⌥a agent"
