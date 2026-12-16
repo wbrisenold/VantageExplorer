@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Wayland
 import Quickshell.Io
 import qs.Commons
@@ -1757,20 +1758,20 @@ Item {
     sendTargetName = ""
   }
 
-  function closeSend() {
+  function closeSend(refocus) {
     sendOpen = false
     sendPeers = []
     sendMessage = ""
     sendPaths = []
     sendScanning = false
-    card.forceActiveFocus()
+    if (refocus !== false) card.forceActiveFocus()
   }
 
-  function closeMenu() {
+  function closeMenu(refocus) {
     menuOpen = false
     menuPinPath = ""
     menuPinIsDir = false
-    card.forceActiveFocus()
+    if (refocus !== false) card.forceActiveFocus()
   }
 
   // ---- terminal sessions -------------------------------------------------
@@ -4462,6 +4463,17 @@ Item {
           }
         }
       }
+    }
+  }
+
+  // A click outside the panel clears this grab and closes the menu or picker.
+  // Do not refocus the panel here, so the click keeps focus on its target.
+  HyprlandFocusGrab {
+    active: root.opened && (root.menuOpen || root.sendOpen)
+    windows: [win]
+    onCleared: {
+      if (root.menuOpen) root.closeMenu(false)
+      if (root.sendOpen) root.closeSend(false)
     }
   }
 
