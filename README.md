@@ -2,10 +2,11 @@
 
 A file explorer panel for the Omarchy desktop, designed after
 [Flea](https://github.com/thisisgm/flea) (MIT): the same four views, a rail of
-places and devices, a path bar with breadcrumbs, Quick Look on `Space`, colour
-tags, ranked search and Vim keys, all inside a floating panel on your bar.
+pinned items, places and devices, a path bar with breadcrumbs, Quick Look on
+`Space`, colour tags, ranked search, LocalSend and Vim keys, all inside a
+floating panel on your bar.
 
-![Vantage Explorer in list view, with places on the left and file details on the right](docs/screenshots/explorer.png)
+![Vantage Explorer in list view, with pinned items and places on the left](docs/screenshots/explorer.png)
 
 It is a shell plugin of kind `panel`, with a `bar-widget` entry for its bar
 icon: QML inside `omarchy-shell`, no daemon, no second binary, no package of
@@ -21,9 +22,10 @@ and reserves no space: opening it never moves or resizes them.
 - **One icon on the bar.** A folder icon toggles the panel. Place it with one
   command, move it like any other bar widget.
 - **Flea's layout.** A path bar with back and forward arrows and breadcrumbs
-  that you can click, a rail with Places (Home, Downloads, Documents, Music,
-  Pictures, Videos, Projects, Trash) and Devices (drives under `/run/media`),
-  the listing, and a status bar that shows the item count and the free space.
+  that you can click, a rail with Pinned, Places (Home, Downloads, Documents,
+  Music, Pictures, Videos, Projects, Trash) and Devices (drives under
+  `/run/media`), the listing, and a status bar that shows the item count and
+  the free space.
 - **Four views.** `Ctrl+1` list (name, size and modified time), `Ctrl+2`
   columns (the folder, the children of the selected folder, and a preview
   column with facts), `Ctrl+3` grid (thumbnails, four across), `Ctrl+4` dual
@@ -45,17 +47,32 @@ and reserves no space: opening it never moves or resizes them.
 - **Tabs.** `t` opens the folder on screen in a new tab, `w` closes the tab,
   `1` to `9` switch tabs, `Ctrl+Tab` goes to the next one. `+` in the path bar
   does the same as `t`.
-- **File actions.** New folder (`Ctrl+Shift+N`), rename (`r` or `F2`), copy,
-  cut and paste (`y` `x` `p` or `Ctrl+C` `Ctrl+X` `Ctrl+V`), trash (`dd` or
-  `Delete`), and `z` or `Ctrl+Z` to undo the last trash, move, rename or paste.
-  Nothing is overwritten: a clash stops and says so.
+- **File actions.** New folder (`Ctrl+Shift+N`) and new file, rename (`r` or
+  `F2`), copy, cut and paste (`y` `x` `p` or `Ctrl+C` `Ctrl+X` `Ctrl+V`),
+  trash (`dd` or `Delete`), and `z` or `Ctrl+Z` to undo the last trash, move,
+  rename or paste. Nothing is overwritten: a clash stops and says so.
 - **Pick several rows.** `v` picks the row under the cursor and `Shift+↑` or
   `Shift+↓` widens the range. Copy, cut, trash and tags act on all of them.
   `Esc` clears the picks.
 - **Drag to move.** Drag a row onto a folder row or a place in the rail, and
   the file moves there. An existing name stops the move.
 - **Context menu.** `m` or a right click opens a menu: open, Quick Look, new
-  folder, rename, copy, cut, paste, copy path, tag, trash, terminal here.
+  folder, new file, rename, copy, cut, paste, copy path, pin, LocalSend, tag,
+  trash, terminal tab here and terminal window here. Right click works on a
+  row in every view, on a rail or pinned item, and on empty space. Right click
+  again, or click outside, to close the menu. The empty space menu adds new
+  folder, new file, paste, hidden files, sort and terminal.
+- **Pins.** Pin any folder or file from the context menu. Pinned items show in
+  a Pinned section at the top of the rail. Click a pin to open the folder or
+  file; right click a pin for the same menu as a row. Pins save to
+  `~/.local/share/vantageexplorer/pins.json` and come back after a restart. A
+  pin follows a rename, move or cut-paste. A trash removes the pin, and undo
+  puts it back.
+- **LocalSend.** Send one or more files to a nearby device with the
+  `localsend-cli` command. The picker scans the local network for four seconds
+  and lists the devices that answer. It sends files only, not folders. If
+  `localsend-cli` is missing, or the LocalSend app already holds the port, the
+  picker says so. The result shows in the status line.
 - **Key sheet.** `?` shows every key on one sheet.
 - **A terminal tab.** `Ctrl+T` adds a tab with a real shell in the folder on
   screen: a pty, a full screen and colour, so `vim`, `htop` and an agent CLI
@@ -159,6 +176,8 @@ searches the content with `rg`.
 **Work in a folder.** `Ctrl+Shift+N` makes a folder, `r` or `F2` renames,
 `y` `x` `p` (or the Ctrl keys) copy, cut and paste, `dd` or `Delete` moves to
 the trash, and `z` or `Ctrl+Z` undoes. `m` or a right click opens the menu.
+Choose **Pin to rail** to keep a folder or file in the rail, or **Send with
+LocalSend…** to send files to a device on your network.
 
 **Take the folder with you.** `Ctrl+T`, or the terminal icon in the path bar,
 adds a terminal tab in the folder on screen. `Ctrl+Alt+T` closes it and returns
@@ -190,7 +209,7 @@ has the keys, so `Esc` and `Ctrl+C` still reach the program.
 | `t` / `w` / `1` to `9` / `Ctrl+Tab` | New tab / close tab / switch tab / next tab |
 | `Ctrl+T` / `Ctrl+Shift+T` | Terminal tab here / terminal window here |
 | `Ctrl+Alt+T` / `Ctrl+Q` | Close the terminal tab / close the panel from the terminal |
-| `m` or right click | Context menu |
+| `m` or right click | Context menu (row, rail item or empty space) |
 | `Ctrl+B` | Show or hide the rail |
 | `Ctrl+Shift+C` | Copy the path of the selection |
 | `.` | Show hidden files |
@@ -202,13 +221,17 @@ The mouse gives the same actions and no more.
 
 ## What it does not do
 
-- No network shares, phones, cloud drives or archive browsing.
+- No SMB, SFTP, FTPS, WebDAV or NFS shares, no phones or cameras, no cloud
+  drives, and no archive browsing. LocalSend is the send tool.
+- LocalSend sends files only. It needs `localsend-cli` on `PATH`. It does not
+  receive files. No Taildrop, AirDrop or Dropbox.
 - No unmount or format; the Devices list shows mounted drives only.
 - No replacement for the default file manager or the desktop file dialogs.
 - One panel window on the focused screen.
 - No drag out of the panel into another app: Wayland does not let a
   layer-shell surface hand a file to another application.
-- No shelf in the bar, no plugins, no built-in editor.
+- No separate shelf in the bar; pins stay in the panel's rail. No plugins and
+  no built-in editor.
 
 `Delete` uses `gio trash`; a filesystem with no trash support (for example
 `/tmp`) reports the failure in the status line.

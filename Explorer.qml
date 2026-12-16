@@ -68,11 +68,33 @@ Item {
   property bool menuOpen: false
   property int menuCursor: 0
   property var menuItems: []
+  property string menuPinPath: ""
+  property bool menuPinIsDir: false
+  property string menuPinOrigin: "pin"
+  property string renameTargetPath: ""
+  property string renameCheckFrom: ""
+  property string renameCheckTo: ""
+  property string renameCheckName: ""
+
+  // LocalSend: nearby devices over the localsend-cli command
+  property bool sendOpen: false
+  property int sendCursor: 0
+  property var sendPeers: []
+  property bool sendScanning: false
+  property string sendMessage: ""
+  property var sendPaths: []
+  property double sendAskedAt: 0
+  property string sendTargetName: ""
+
+  // pinned folders and files, shown at the top of the rail
+  property var pins: []
+  property string pinsFile: ""
 
   // tags: full path -> colour name
   property var tags: ({})
   property string tagsFile: ""
   property string pendingTag: ""
+  property var pendingTagPaths: []
   property bool pendingTrash: false
   readonly property var tagDefs: [
     { name: "red", color: "#e06c75" },
@@ -104,6 +126,8 @@ Item {
   property string previewText: ""
   property string previewMime: ""
   property string previewQueued: ""
+  property string previewName: ""
+  property string previewFacts: ""
   property int thumbSeq: 0
 
   readonly property int panelWidth: Style.space(560)
@@ -137,6 +161,7 @@ Item {
     { a: "Terminal tab here", k: "^t" },
     { a: "Terminal window here", k: "^⇧t" },
     { a: "Context menu", k: "m or right click" },
+    { a: "Pin or LocalSend", k: "menu: Pin / Send with LocalSend" },
     { a: "Show hidden files", k: "." },
     { a: "Cycle the sort", k: "s" },
     { a: "Sidebar / copy path", k: "^b / ^⇧c" },
@@ -222,6 +247,7 @@ Item {
     if (inputMode === "path") return ":"
     if (inputMode === "rename") return "rename:"
     if (inputMode === "mkdir") return "folder:"
+    if (inputMode === "newfile") return "file:"
     return ""
   }
 
@@ -656,18 +682,27 @@ Item {
 
   function targetAt(x, y) {
     if (sidebarOn) {
+      if (pins.length > 0) {
+        var pn = pinList.mapFromItem(card, x, y)
+        if (pn.x >= 0 && pn.y >= 0 && pn.x < pinList.width && pn.y < pinList.height) {
+          var ni = Math.floor((pn.y + pinList.contentY) / placeHeight)
+          if (ni >= 0 && ni < pins.length && pins[ni].isDir && pins[ni].path !== currentPath) {
+            return { place: ni, row: -1, path: pins[ni].path }
+          }
+        }
+      }
       var p = placeList.mapFromItem(card, x, y)
       if (p.x >= 0 && p.y >= 0 && p.x < placeList.width && p.y < placeList.height) {
         var pi = Math.floor((p.y + placeList.contentY) / placeHeight)
         if (pi >= 0 && pi < basePlaces.length && basePlaces[pi].path !== currentPath) {
-          return { place: pi, row: -1, path: basePlaces[pi].path }
+          return { place: pins.length + pi, row: -1, path: basePlaces[pi].path }
         }
       }
       var d = deviceList.mapFromItem(card, x, y)
       if (d.x >= 0 && d.y >= 0 && d.x < deviceList.width && d.y < deviceList.height) {
         var di = Math.floor((d.y + deviceList.contentY) / placeHeight)
         if (di >= 0 && di < mountPlaces.length && mountPlaces[di].path !== currentPath) {
-          return { place: basePlaces.length + di, row: -1, path: mountPlaces[di].path }
+          return { place: pins.length + basePlaces.length + di, row: -1, path: mountPlaces[di].path }
         }
       }
     }
@@ -748,6 +783,7 @@ Item {
       pairs.push([paths[i], to])
     }
     journalPush({ kind: "move", pairs: pairs, label: "move " + pairs.length + (pairs.length === 1 ? " item" : " items") })
+    renamePins(pairs)
     runQueue(items, "Moved")
     clearPicks()
   }
@@ -760,26 +796,37 @@ Item {
     mimeProc.running = false
   }
 
-  function showPreview() {
+  function runPreviewFor(entry, path, name, facts) {
     stopPreview()
     previewImage = ""
     previewText = ""
     previewThumb = ""
     previewMime = ""
     previewQueued = ""
-    var entry = current
+    previewName = name || ""
+    previewFacts = facts || ""
     if (!entry) { previewKind = ""; return }
     if (entry.isDir) { previewKind = "folder"; return }
-    previewQueued = rowPath(entry)
+    previewQueued = path
     previewKind = Browse.kindOf(entry.name)
     previewTimer.restart()
   }
 
-  function applyPreview() {
+  function showPreview() {
     var entry = current
-    if (!entry || entry.isDir) return
-    var path = rowPath(entry)
-    if (path !== previewQueued) return
+    if (!entry) { runPreviewFor(null, "", "", ""); return }
+    runPreviewFor(entry, rowPath(entry), entry.name, factsLine(entry))
+  }
+
+  function showPreviewTarget(item) {
+    if (!item) return
+    var entry = { name: Browse.base(item.path), isDir: item.isDir === true, size: 0, mtime: 0 }
+    runPreviewFor(entry, item.path, entry.name, kindLabel(entry))
+  }
+
+  function applyPreview() {
+    var path = previewQueued
+    if (!path || previewKind === "folder") return
     if (previewKind === "image") {
       previewImage = "file://" + encodeURI(path)
     } else if (previewKind === "video") {
@@ -846,6 +893,7 @@ Item {
   function endInput() {
     inputMode = "none"
     inputText = ""
+    renameTargetPath = ""
     prompt.text = ""
     card.forceActiveFocus()
   }
@@ -855,6 +903,7 @@ Item {
     if (inputMode === "filter") { query = value; rebuild(); endInput(); return }
     if (inputMode === "path") { submitPath(); return }
     if (inputMode === "mkdir") { makeFolder(value); return }
+    if (inputMode === "newfile") { makeFile(value); return }
     if (inputMode === "rename") { renameTo(value); return }
     endInput()
   }
@@ -876,22 +925,50 @@ Item {
     endInput()
   }
 
-  function renameTo(name) {
-    var entry = current
-    if (!entry || !name || name.indexOf("/") !== -1) { status = "name must not contain /"; endInput(); return }
-    if (name === Browse.base(rowPath(entry))) { endInput(); return }
+  function makeFile(name) {
+    if (!name || name.indexOf("/") !== -1) { status = "name must not contain /"; endInput(); return }
+    var target = Browse.join(currentPath, name)
     for (var i = 0; i < entries.length; i++) {
       if (entries[i].name === name) { status = "already exists: " + name; endInput(); return }
     }
-    var from = rowPath(entry)
-    var to = Browse.join(Browse.parent(from), name)
-    runQueue([{ cmd: ["mv", "--", from, to], label: "Rename" }], "Renamed to " + name)
-    journalPush({ kind: "move", pairs: [[from, to]], label: "rename " + name })
+    runQueue([{ cmd: ["touch", "--", target], label: "New file" }], "New file created")
     endInput()
   }
 
-  function copyToClipboard(cut) {
-    var paths = actionPaths()
+  function renameTo(name) {
+    var from = renameTargetPath !== "" ? renameTargetPath : (current ? rowPath(current) : "")
+    if (!from || !name || name.indexOf("/") !== -1) { status = "name must not contain /"; endInput(); return }
+    if (name === Browse.base(from)) { endInput(); return }
+    if (Browse.parent(from) === currentPath) {
+      for (var i = 0; i < entries.length; i++) {
+        if (entries[i].name === name) { status = "already exists: " + name; endInput(); return }
+      }
+    }
+    var to = Browse.join(Browse.parent(from), name)
+    renameCheckFrom = from
+    renameCheckTo = to
+    renameCheckName = name
+    renameCheckProc.command = ["sh", "-c", "[ -e \"$1\" ] || [ -L \"$1\" ]", "sh", to]
+    renameCheckProc.running = true
+  }
+
+  function applyRenameCheck(code) {
+    var from = renameCheckFrom
+    var to = renameCheckTo
+    var name = renameCheckName
+    renameCheckFrom = ""
+    renameCheckTo = ""
+    renameCheckName = ""
+    if (!from) return
+    if (code === 0) { status = "already exists: " + name; endInput(); return }
+    runQueue([{ cmd: ["mv", "--", from, to], label: "Rename" }], "Renamed to " + name)
+    journalPush({ kind: "move", pairs: [[from, to]], label: "rename " + name })
+    renamePins([[from, to]])
+    endInput()
+  }
+
+  function copyToClipboard(cut, paths) {
+    if (!paths) paths = actionPaths()
     if (paths.length === 0) return
     pasteItems = paths
     pasteCut = cut
@@ -917,19 +994,25 @@ Item {
     }
     if (pasteCut) journalPush({ kind: "move", pairs: moved, label: "cut " + moved.length + (moved.length === 1 ? " item" : " items") })
     else journalPush({ kind: "remove", paths: made, label: "paste " + made.length + (made.length === 1 ? " item" : " items") })
+    if (pasteCut) renamePins(moved)
     runQueue(items, pasteCut ? "Moved" : "Copied")
     if (pasteCut) { pasteItems = []; pasteCut = false }
   }
 
   function trashSelected() {
-    var paths = actionPaths()
-    if (paths.length === 0) return
+    trashPaths(actionPaths())
+  }
+
+  function trashPaths(paths) {
+    if (!paths || paths.length === 0) return
+    var removedPins = pinsUnder(paths)
     var items = []
     for (var i = 0; i < paths.length; i++) {
       items.push({ cmd: ["gio", "trash", "--", paths[i]], label: "Trash " + Browse.base(paths[i]) })
     }
     runQueue(items, "Moved to trash")
-    journalPush({ kind: "trash", paths: paths, label: "trash " + (paths.length === 1 ? Browse.base(paths[0]) : paths.length + " items") })
+    journalPush({ kind: "trash", paths: paths, pins: removedPins, label: "trash " + (paths.length === 1 ? Browse.base(paths[0]) : paths.length + " items") })
+    removePinsUnder(paths)
     clearPicks()
   }
 
@@ -988,6 +1071,12 @@ Item {
     if (!e) return
     doneText = "Undid " + e.label
     journal = journal.slice(0, journal.length - 1)
+    if (e.kind === "trash" && e.pins && e.pins.length > 0) restorePins(e.pins)
+    else if (e.kind === "move") {
+      var back = []
+      for (var i = 0; i < e.pairs.length; i++) back.push([e.pairs[i][1], e.pairs[i][0]])
+      renamePins(back)
+    } else if (e.kind === "remove") removePinsUnder(e.paths)
     runQueue(items, "Undo")
   }
 
@@ -1039,8 +1128,8 @@ Item {
     return ""
   }
 
-  function setTagOnSelection(name) {
-    var paths = actionPaths()
+  function setTagOnSelection(name, paths) {
+    if (!paths || paths.length === 0) paths = actionPaths()
     if (paths.length === 0) return
     var next = {}
     for (var k in tags) next[k] = tags[k]
@@ -1181,6 +1270,10 @@ Item {
     var path = focusArea === "places"
       ? (places[placeCursor] ? places[placeCursor].path : "")
       : selectedPath()
+    copyPathValue(path)
+  }
+
+  function copyPathValue(path) {
     if (!path) { status = "Nothing to copy"; return }
     copyProc.command = ["wl-copy", "--", path]
     copyProc.running = true
@@ -1188,26 +1281,254 @@ Item {
   }
 
   function openTerminal() {
-    var dir = currentPath
+    openTerminalIn(currentPath)
+  }
+
+  function openTerminalIn(dir) {
     if (!dir) return
     launcher.command = ["omarchy-launch-terminal", "--dir=" + dir]
     launcher.startDetached()
     status = "Terminal opened in " + dir
   }
 
+  // ---- pinned folders and files ------------------------------------------
+
+  function isPinned(path) {
+    for (var i = 0; i < pins.length; i++) if (pins[i].path === path) return true
+    return false
+  }
+
+  function entryIsDirForPath(path) {
+    for (var i = 0; i < listRows.length; i++) if (rowPath(listRows[i]) === path) return listRows[i].isDir === true
+    for (var j = 0; j < pane2Rows.length; j++) if (pane2PathOf(pane2Rows[j]) === path) return pane2Rows[j].isDir === true
+    for (var k = 0; k < col2Rows.length; k++) if (Browse.join(col2Path, col2Rows[k].name) === path) return col2Rows[k].isDir === true
+    for (var s = 0; s < searchRows.length; s++) if (searchRows[s].fullPath === path) return searchRows[s].isDir === true
+    for (var p = 0; p < pins.length; p++) if (pins[p].path === path) return pins[p].isDir === true
+    for (var b = 0; b < basePlaces.length; b++) if (basePlaces[b].path === path) return basePlaces[b].isDir === true
+    for (var m = 0; m < mountPlaces.length; m++) if (mountPlaces[m].path === path) return mountPlaces[m].isDir === true
+    return false
+  }
+
+  function applyPins(text) {
+    var out = []
+    if (text && text.trim() !== "") {
+      try {
+        var data = JSON.parse(text)
+        if (data && !Array.isArray(data) && data.items) data = data.items
+        if (Array.isArray(data)) {
+          for (var i = 0; i < data.length; i++) {
+            var item = data[i]
+            if (!item) continue
+            var path = typeof item === "string" ? item : String(item.path || "")
+            if (!path) continue
+            var seen = false
+            for (var j = 0; j < out.length; j++) if (out[j].path === path) { seen = true; break }
+            if (seen) continue
+            out.push({ path: path, name: typeof item === "string" ? Browse.base(path) : String(item.name || Browse.base(path)),
+              isDir: item.isDir === true || item.folder === true })
+          }
+        }
+      } catch (e) { out = [] }
+    }
+    pins = out
+    refreshPlaces()
+  }
+
+  function savePins() {
+    if (!pinsFile) return
+    var dir = pinsFile.substring(0, pinsFile.lastIndexOf("/"))
+    pinsWrite.command = ["sh", "-c", "mkdir -p \"$1\" && printf '%s' \"$2\" > \"$1/pins.json\"", "sh", dir, JSON.stringify(pins)]
+    pinsWrite.running = true
+  }
+
+  function togglePinPaths(paths) {
+    if (!paths || paths.length === 0) { status = "Nothing to pin"; return }
+    var every = true
+    for (var i = 0; i < paths.length; i++) if (!isPinned(paths[i])) every = false
+    if (every) {
+      var left = []
+      for (var j = 0; j < pins.length; j++) if (paths.indexOf(pins[j].path) === -1) left.push(pins[j])
+      pins = left
+      status = "Unpinned " + paths.length + (paths.length === 1 ? " item" : " items")
+    } else {
+      var next = pins.slice()
+      var added = 0
+      for (var k = 0; k < paths.length; k++) {
+        if (isPinned(paths[k])) continue
+        next.push({ path: paths[k], name: Browse.base(paths[k]), isDir: entryIsDirForPath(paths[k]) })
+        added++
+      }
+      pins = next
+      status = "Pinned " + added + (added === 1 ? " item" : " items")
+    }
+    savePins()
+    refreshPlaces()
+  }
+
+  function unpinPath(path) {
+    var next = []
+    for (var i = 0; i < pins.length; i++) if (pins[i].path !== path) next.push(pins[i])
+    pins = next
+    savePins()
+    refreshPlaces()
+    status = "Unpinned " + Browse.base(path)
+  }
+
+  function renamePins(pairs) {
+    if (!pairs || pairs.length === 0 || pins.length === 0) return
+    var changed = false
+    var next = []
+    for (var i = 0; i < pins.length; i++) {
+      var pin = pins[i]
+      var p = pin.path
+      var name = pin.name
+      var moved = false
+      for (var j = 0; j < pairs.length; j++) {
+        var from = pairs[j][0]
+        var to = pairs[j][1]
+        if (p === from) {
+          p = to
+          name = Browse.base(to)
+          moved = true
+          break
+        }
+        if (p.indexOf(from + "/") === 0) {
+          p = to + p.substring(from.length)
+          name = Browse.base(p)
+          moved = true
+          break
+        }
+      }
+      if (moved) changed = true
+      next.push({ path: p, name: name, isDir: pin.isDir === true })
+    }
+    if (changed) {
+      pins = next
+      savePins()
+      refreshPlaces()
+    }
+  }
+
+  function pinIsUnder(pinPath, paths) {
+    for (var i = 0; i < paths.length; i++) {
+      if (pinPath === paths[i] || pinPath.indexOf(paths[i] + "/") === 0) return true
+    }
+    return false
+  }
+
+  function pinsUnder(paths) {
+    var out = []
+    for (var i = 0; i < pins.length; i++) {
+      if (pinIsUnder(pins[i].path, paths)) out.push(pins[i])
+    }
+    return out
+  }
+
+  function removePinsUnder(paths) {
+    if (!paths || paths.length === 0 || pins.length === 0) return
+    var next = []
+    for (var i = 0; i < pins.length; i++) {
+      if (!pinIsUnder(pins[i].path, paths)) next.push(pins[i])
+    }
+    if (next.length !== pins.length) {
+      pins = next
+      savePins()
+      refreshPlaces()
+    }
+  }
+
+  function restorePins(list) {
+    if (!list || list.length === 0) return
+    var next = pins.slice()
+    var changed = false
+    for (var i = 0; i < list.length; i++) {
+      if (isPinned(list[i].path)) continue
+      next.push({ path: list[i].path, name: list[i].name || Browse.base(list[i].path), isDir: list[i].isDir === true })
+      changed = true
+    }
+    if (changed) {
+      pins = next
+      savePins()
+      refreshPlaces()
+    }
+  }
+
+  function openItemMenu(item, origin) {
+    if (!item) return
+    menuPinPath = item.path
+    menuPinIsDir = item.isDir === true
+    menuPinOrigin = origin || "pin"
+    var pinned = isPinned(item.path)
+    var railPlace = (origin || "") === "place" || (origin || "") === "device"
+    var items = []
+    if (railPlace) {
+      items.push({ label: "Open folder", key: "l", action: "itemopen" })
+      items.push({ label: "Quick Look", key: "space", action: "itemquicklook" })
+      items.push({ label: "Copy path", key: "^⇧c", action: "itempath" })
+      items.push({ label: pinned ? "Unpin from rail" : "Pin to rail", key: "", action: "itempin" })
+      items.push({ label: "Terminal tab here", key: "^t", action: "itemterminal" })
+      items.push({ label: "Terminal window here", key: "^⇧t", action: "itemterminalwin" })
+    } else {
+      items = [
+        { label: item.isDir ? "Open folder" : "Open", key: "l", action: "itemopen" },
+        { label: "Quick Look", key: "space", action: "itemquicklook" },
+        { label: "Rename", key: "r", action: "itemrename" },
+        { label: "Copy", key: "y", action: "itemcopy" },
+        { label: "Cut", key: "x", action: "itemcut" },
+        { label: "Paste", key: "p", action: "paste" },
+        { label: "Copy path", key: "^⇧c", action: "itempath" },
+        { label: pinned ? "Unpin from rail" : "Pin to rail", key: "", action: "itempin" }
+      ]
+      if (!item.isDir) items.push({ label: "Send with LocalSend…", key: "", action: "itemsend" })
+      items.push({ label: "Tag…", key: "T 1–7", action: "itemtag" })
+      items.push({ label: "Trash", key: "dd", action: "itemtrash" })
+      items.push({ label: "Terminal tab here", key: "^t", action: "itemterminal" })
+      items.push({ label: "Terminal window here", key: "^⇧t", action: "itemterminalwin" })
+    }
+    menuItems = items
+    menuCursor = 0
+    menuOpen = true
+    card.forceActiveFocus()
+  }
+
   function openMenu() {
+    menuPinPath = ""
+    menuPinIsDir = false
     var row = current
+    var paths = actionPaths()
+    var everyPinned = paths.length > 0
+    for (var i = 0; i < paths.length; i++) if (!isPinned(paths[i])) everyPinned = false
     menuItems = [
       { label: row ? (row.isDir ? "Open folder" : "Open") : "Open", key: "l", action: "activate" },
       { label: "Quick Look", key: "space", action: "quicklook" },
       { label: "New folder", key: "^⇧n", action: "mkdir" },
+      { label: "New file", key: "", action: "newfile" },
       { label: "Rename", key: "r", action: "rename" },
       { label: "Copy", key: "y", action: "copy" },
       { label: "Cut", key: "x", action: "cut" },
       { label: "Paste", key: "p", action: "paste" },
       { label: "Copy path", key: "^⇧c", action: "copypath" },
+      { label: everyPinned ? "Unpin from rail" : "Pin to rail", key: "", action: "pin" },
+      { label: "Send with LocalSend…", key: "", action: "localsend" },
       { label: "Tag…", key: "T 1–7", action: "tag" },
       { label: "Trash", key: "dd", action: "trash" },
+      { label: "Terminal tab here", key: "^t", action: "terminal" },
+      { label: "Terminal window here", key: "^⇧t", action: "external" }
+    ]
+    menuCursor = 0
+    menuOpen = true
+    card.forceActiveFocus()
+  }
+
+  function openBackgroundMenu() {
+    menuPinPath = ""
+    menuPinIsDir = false
+    menuItems = [
+      { label: "New folder", key: "^⇧n", action: "mkdir" },
+      { label: "New file", key: "", action: "newfile" },
+      { label: "Paste", key: "p", action: "paste" },
+      { label: showHidden ? "Hide hidden files" : "Show hidden files", key: ".", action: "togglehidden" },
+      { label: "Sort: " + sort, key: "s", action: "sort" },
       { label: "Terminal tab here", key: "^t", action: "terminal" },
       { label: "Terminal window here", key: "^⇧t", action: "external" }
     ]
@@ -1219,21 +1540,237 @@ Item {
   function runMenu(index) {
     var item = menuItems[index]
     menuOpen = false
-    if (!item) return
+    if (!item) { menuPinPath = ""; return }
     var action = item.action
-    if (action === "activate") activate()
+    var pinPath = menuPinPath
+    var pinIsDir = menuPinIsDir
+    var pinOrigin = menuPinOrigin
+    menuPinPath = ""
+    menuPinIsDir = false
+    var inputAction = false
+    if (action === "itemopen") {
+      if (pinPath) {
+        if (pinOrigin === "pane2") { if (pinIsDir) goPane2(pinPath); else openFile(pinPath) }
+        else if (pinIsDir) go(pinPath)
+        else openFile(pinPath)
+      }
+    }
+    else if (action === "itemquicklook") {
+      if (pinPath) { showPreviewTarget({ path: pinPath, isDir: pinIsDir }); quickLook = true }
+    }
+    else if (action === "itemrename") {
+      renameTargetPath = pinPath
+      startInput("rename", Browse.base(pinPath))
+      inputAction = true
+    }
+    else if (action === "itemcopy") copyToClipboard(false, [pinPath])
+    else if (action === "itemcut") copyToClipboard(true, [pinPath])
+    else if (action === "itempath") copyPathValue(pinPath)
+    else if (action === "itempin") {
+      if (isPinned(pinPath)) unpinPath(pinPath)
+      else togglePinPaths([pinPath])
+    }
+    else if (action === "itemsend") startLocalSend([pinPath])
+    else if (action === "itemtag") {
+      pendingTagPaths = [pinPath]
+      pendingTag = "menu"
+      status = "Tag: 1 red · 2 orange · 3 yellow · 4 green · 5 blue · 6 purple · 7 gray"
+    }
+    else if (action === "itemtrash") trashPaths([pinPath])
+    else if (action === "itemterminal") {
+      if (pinPath) openTerminalTab(pinIsDir ? pinPath : Browse.parent(pinPath))
+    }
+    else if (action === "itemterminalwin") {
+      if (pinPath) openTerminalIn(pinIsDir ? pinPath : Browse.parent(pinPath))
+    }
+    else if (action === "pin") togglePinPaths(actionPaths())
+    else if (action === "localsend") startLocalSend(actionPaths())
+    else if (action === "newfile") { startInput("newfile", ""); inputAction = true }
+    else if (action === "togglehidden") { showHidden = !showHidden; rebuild(); status = showHidden ? "Showing hidden files" : "Hiding hidden files" }
+    else if (action === "sort") { sort = Browse.nextSort(sort); rebuild(); status = "Sort: " + sort }
+    else if (action === "activate") activate()
     else if (action === "quicklook") quickLook = true
-    else if (action === "mkdir") startInput("mkdir", "")
-    else if (action === "rename") startInput("rename", current ? current.name : "")
+    else if (action === "mkdir") { startInput("mkdir", ""); inputAction = true }
+    else if (action === "rename") { renameTargetPath = ""; startInput("rename", current ? current.name : ""); inputAction = true }
     else if (action === "copy") copyToClipboard(false)
     else if (action === "cut") copyToClipboard(true)
     else if (action === "paste") paste()
     else if (action === "copypath") copyPath()
-    else if (action === "tag") { pendingTag = "menu"; status = "Tag: 1 red · 2 orange · 3 yellow · 4 green · 5 blue · 6 purple · 7 gray" }
+    else if (action === "tag") {
+      pendingTagPaths = []
+      pendingTag = "menu"
+      status = "Tag: 1 red · 2 orange · 3 yellow · 4 green · 5 blue · 6 purple · 7 gray"
+    }
     else if (action === "trash") trashSelected()
     else if (action === "terminal") openTerminalTab()
     else if (action === "external") openTerminal()
-    if (pendingTag === "") card.forceActiveFocus()
+    if (!inputAction && pendingTag === "") card.forceActiveFocus()
+  }
+
+  // ---- LocalSend ---------------------------------------------------------
+
+  function stripAnsi(raw) {
+    var out = ""
+    var s = String(raw || "")
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charAt(i)
+      if (c !== String.fromCharCode(27)) { out += c; continue }
+      if (s.charAt(i + 1) === "[") {
+        i += 2
+        while (i < s.length) {
+          var code = s.charCodeAt(i)
+          if (code >= 64 && code <= 126) break
+          i++
+        }
+      }
+    }
+    return out
+  }
+
+  function startLocalSend(paths) {
+    if (!paths || paths.length === 0) paths = actionPaths()
+    if (paths.length === 0) { status = "LocalSend: nothing to send"; return }
+    for (var i = 0; i < paths.length; i++) {
+      if (entryIsDirForPath(paths[i])) { status = "LocalSend sends only files"; return }
+    }
+    sendPaths = paths
+    sendCursor = 0
+    sendMessage = ""
+    sendOpen = true
+    if (sendPeers.length > 0 && sendAskedAt > 0 && Date.now() - sendAskedAt < 15000) {
+      sendScanning = false
+      status = "LocalSend: " + sendPeers.length + (sendPeers.length === 1 ? " device found" : " devices found")
+      card.forceActiveFocus()
+      return
+    }
+    sendPeers = []
+    sendScanning = true
+    status = "LocalSend: looking for devices…"
+    localSendPeersProc.command = ["sh", "-c",
+      "timeout 4 localsend-cli send --to \"$1\" --text x 2>&1", "sh", "vantage-discover-" + Date.now()]
+    localSendPeersProc.running = true
+    card.forceActiveFocus()
+  }
+
+  function parseLocalSendPeers(text) {
+    sendAskedAt = Date.now()
+    sendScanning = false
+    var clean = stripAnsi(text).split("\r").join("")
+    var lines = clean.split("\n")
+    var found = []
+    var seen = {}
+    var error = ""
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim()
+      if (line.indexOf("Error:") === 0 || line.indexOf("error:") === 0) {
+        error = line.substring(line.indexOf(":") + 1).trim()
+        continue
+      }
+      if (line.indexOf("D ") !== 0) continue
+      if (line.charAt(line.length - 1) !== ")") continue
+      var body = line.substring(2, line.length - 1)
+      var cut = body.lastIndexOf(" (")
+      if (cut <= 0) continue
+      var name = body.substring(0, cut).trim()
+      var addr = body.substring(cut + 2).trim()
+      if (!name || name.indexOf("): Announced itself") !== -1) continue
+      if (addr === "::1" || addr.indexOf("127.") === 0) continue
+      if (seen[addr]) continue
+      seen[addr] = true
+      found.push({ name: name, address: addr })
+    }
+    found.sort(function (a, b) {
+      var an = a.name.toLowerCase()
+      var bn = b.name.toLowerCase()
+      return an < bn ? -1 : (an > bn ? 1 : 0)
+    })
+    sendPeers = found
+    sendCursor = 0
+    if (found.length > 0) {
+      sendMessage = ""
+      if (sendOpen) status = "LocalSend: " + found.length + (found.length === 1 ? " device found" : " devices found")
+      return
+    }
+    if (clean.indexOf("localsend-cli: not found") >= 0 || clean.indexOf("localsend-cli: No such file") >= 0)
+      sendMessage = "localsend-cli is not installed."
+    else if (error.indexOf("Address already in use") >= 0)
+      sendMessage = "LocalSend is already running. Close it, then try again."
+    else if (error && error.indexOf("Destination") !== 0)
+      sendMessage = "LocalSend could not start: " + error
+    else
+      sendMessage = "No devices are answering on this network."
+    if (sendOpen) status = "LocalSend: " + sendMessage
+  }
+
+  function chooseSendPeer(index) {
+    var peer = sendPeers[index]
+    if (!peer || sendPaths.length === 0) return
+    var paths = sendPaths
+    sendPaths = []
+    sendOpen = false
+    sendMessage = ""
+    sendTargetName = peer.name
+    status = "Sending " + (paths.length === 1 ? Browse.base(paths[0]) : paths.length + " items") + " to " + peer.name + " with LocalSend"
+    localSendProc.command = ["sh", "-c",
+      "to=\"$1\"; shift; localsend-cli send --to \"$to\" -- \"$@\" 2>&1; rc=$?; echo; echo \"__LS_EXIT__$rc\"",
+      "sh", peer.address || peer.name].concat(paths)
+    localSendProc.running = true
+    card.forceActiveFocus()
+  }
+
+  function finishLocalSendText(text) {
+    var body = String(text || "")
+    var code = 1
+    var marker = body.lastIndexOf("__LS_EXIT__")
+    if (marker >= 0) {
+      code = parseInt(body.substring(marker + 11).trim(), 10)
+      body = body.substring(0, marker)
+    }
+    body = stripAnsi(body).split("\r").join("")
+    var lines = body.split("\n")
+    var event = ""
+    var err = ""
+    for (var i = 0; i < lines.length; i++) {
+      var l = lines[i].trim()
+      if (!l) continue
+      if (l.indexOf("Error:") === 0 || l.indexOf("error:") === 0) err = l.substring(l.indexOf(":") + 1).trim()
+      var suffix = ""
+      if (l.indexOf("S ") === 0) {
+        var idx = l.lastIndexOf(": ")
+        if (idx >= 0) suffix = l.substring(idx + 2).trim()
+      }
+      if (suffix.indexOf("Sent ") === 0 || suffix === "Declined" || suffix === "all files were declined"
+          || suffix === "Blocked by another session" || suffix.indexOf("PIN required") === 0 || suffix === "Too many requests") {
+        event = suffix
+      }
+    }
+    var name = sendTargetName || "the device"
+    if (code === 0) status = "LocalSend finished the transfer."
+    else if (event === "Declined" || event === "all files were declined") status = "LocalSend: " + name + " declined the transfer."
+    else if (event === "Blocked by another session") status = "LocalSend: " + name + " is busy with another transfer. Try again when it ends."
+    else if (event.indexOf("PIN required") === 0) status = "LocalSend: " + name + " requires a PIN, which LocalSend CLI does not support."
+    else if (event === "Too many requests") status = "LocalSend: " + name + " rejected the transfer: too many requests."
+    else if (err && err.indexOf("Destination") !== 0) status = "LocalSend: " + err
+    else if (err.indexOf("Destination") === 0) status = "LocalSend: " + name + " is not answering on this network any more."
+    else if (event && event.indexOf("Sent ") !== 0) status = "LocalSend: " + name + ": " + event
+    else status = "LocalSend could not finish the transfer."
+    sendTargetName = ""
+  }
+
+  function closeSend() {
+    sendOpen = false
+    sendPeers = []
+    sendMessage = ""
+    sendPaths = []
+    sendScanning = false
+    card.forceActiveFocus()
+  }
+
+  function closeMenu() {
+    menuOpen = false
+    menuPinPath = ""
+    menuPinIsDir = false
+    card.forceActiveFocus()
   }
 
   // ---- terminal sessions -------------------------------------------------
@@ -1356,9 +1893,9 @@ Item {
     if (!showTermSession()) prompt.forceActiveFocus()
   }
 
-  function openTerminalTab() {
+  function openTerminalTab(startDir) {
     clearPicks()
-    var dir = currentPath || home
+    var dir = startDir || currentPath || home
     if (!dir) return
     for (var i = 0; i < termSessions.length; i++) {
       if (termSessions[i].dir === dir) {
@@ -1441,7 +1978,7 @@ Item {
       if (mount.indexOf("/run/media/") !== 0 && mount.indexOf("/media/") !== 0) continue
       if (seen[mount]) continue
       seen[mount] = true
-      list.push({ name: Browse.base(mount), path: mount, icon: "\uf0a0", kind: "device", removable: true })
+      list.push({ name: Browse.base(mount), path: mount, icon: "\uf0a0", kind: "device", isDir: true, removable: true })
     }
     mountPlaces = list
     refreshPlaces()
@@ -1451,7 +1988,7 @@ Item {
   property var mountPlaces: []
 
   function refreshPlaces() {
-    places = basePlaces.concat(mountPlaces)
+    places = pins.concat(basePlaces).concat(mountPlaces)
     if (placeCursor >= places.length) placeCursor = Math.max(0, places.length - 1)
   }
 
@@ -1476,7 +2013,9 @@ Item {
   }
 
   function placeIndexIn(list, modelIndex) {
-    return list === "places" ? modelIndex : basePlaces.length + modelIndex
+    if (list === "pins") return modelIndex
+    if (list === "places") return pins.length + modelIndex
+    return pins.length + basePlaces.length + modelIndex
   }
 
   function placeSelected(index, which) {
@@ -1567,7 +2106,18 @@ Item {
       return
     }
     if (quickLook) {
-      if (key === Qt.Key_Escape || key === Qt.Key_Space || key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Q) quickLook = false
+      if (key === Qt.Key_Escape || key === Qt.Key_Space || key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Q) {
+        quickLook = false
+        showPreview()
+      }
+      event.accepted = true
+      return
+    }
+    if (sendOpen) {
+      if (key === Qt.Key_J || key === Qt.Key_Down) sendCursor = Math.min(Math.max(0, sendPeers.length - 1), sendCursor + 1)
+      else if (key === Qt.Key_K || key === Qt.Key_Up) sendCursor = Math.max(0, sendCursor - 1)
+      else if (key === Qt.Key_Return || key === Qt.Key_Enter) chooseSendPeer(sendCursor)
+      else if (key === Qt.Key_Escape || key === Qt.Key_Q || key === Qt.Key_M) closeSend()
       event.accepted = true
       return
     }
@@ -1575,7 +2125,7 @@ Item {
       if (key === Qt.Key_J || key === Qt.Key_Down) menuCursor = Math.min(menuItems.length - 1, menuCursor + 1)
       else if (key === Qt.Key_K || key === Qt.Key_Up) menuCursor = Math.max(0, menuCursor - 1)
       else if (key === Qt.Key_Return || key === Qt.Key_Enter) runMenu(menuCursor)
-      else if (key === Qt.Key_Escape || key === Qt.Key_M || key === Qt.Key_Q) { menuOpen = false; card.forceActiveFocus() }
+      else if (key === Qt.Key_Escape || key === Qt.Key_M || key === Qt.Key_Q) { menuOpen = false; menuPinPath = ""; card.forceActiveFocus() }
       event.accepted = true
       return
     }
@@ -1595,10 +2145,11 @@ Item {
     if (inputMode !== "none") return
 
     if (pendingTag !== "") {
-      var wasMenu = pendingTag === "menu"
+      var tagPaths = pendingTagPaths
       pendingTag = ""
+      pendingTagPaths = []
       var d = key - Qt.Key_1
-      if (d >= 0 && d < tagDefs.length) setTagOnSelection(tagDefs[d].name)
+      if (d >= 0 && d < tagDefs.length) setTagOnSelection(tagDefs[d].name, tagPaths.length > 0 ? tagPaths : null)
       else status = ""
       event.accepted = true
       return
@@ -1760,6 +2311,15 @@ Item {
     quickLook = false
     keySheet = false
     menuOpen = false
+    menuPinPath = ""
+    menuPinIsDir = false
+    pendingTagPaths = []
+    renameTargetPath = ""
+    sendOpen = false
+    sendPeers = []
+    sendPaths = []
+    sendMessage = ""
+    sendScanning = false
     if (searchOpen) searchOpen = false
     if (inputMode !== "none") endInput()
   }
@@ -1778,6 +2338,9 @@ Item {
         root.home = this.text.trim()
         root.basePlaces = [{ name: "Home", path: root.home, icon: "\uf015", kind: "place", isDir: true }]
         root.refreshPlaces()
+        root.pinsFile = root.home + "/.local/share/vantageexplorer/pins.json"
+        pinsLoad.command = ["cat", root.pinsFile]
+        pinsLoad.running = true
         root.tagsFile = root.home + "/.local/share/vantageexplorer/tags.json"
         tagsLoad.command = ["cat", root.tagsFile]
         tagsLoad.running = true
@@ -1810,6 +2373,8 @@ Item {
   }
 
   Process { id: copyProc; command: ["true"] }
+  Process { id: pinsLoad; command: ["true"]; stdout: StdioCollector { onStreamFinished: root.applyPins(this.text) } }
+  Process { id: pinsWrite; command: ["true"] }
   Process { id: tagsLoad; command: ["true"]; stdout: StdioCollector { onStreamFinished: root.applyTags(this.text) } }
   Process { id: tagsWrite; command: ["true"] }
   Process { id: listProc; command: ["true"]; stdout: StdioCollector { onStreamFinished: root.applyListing(this.text) } }
@@ -1817,6 +2382,18 @@ Item {
   Process { id: col2Proc; command: ["true"]; stdout: StdioCollector { onStreamFinished: root.applyListingCol2(this.text) } }
   Process { id: actionProc; onExited: function (code) { root.afterAction(code) } }
   Process { id: launcher; command: ["true"] }
+
+  Process {
+    id: localSendPeersProc
+    command: ["true"]
+    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.parseLocalSendPeers(this.text) }
+  }
+
+  Process {
+    id: localSendProc
+    command: ["true"]
+    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.finishLocalSendText(this.text) }
+  }
 
   Process {
     id: thumbProc
@@ -1867,6 +2444,12 @@ Item {
     id: existsProc
     command: ["true"]
     onExited: function (code) { root.applyMoveMany(code) }
+  }
+
+  Process {
+    id: renameCheckProc
+    command: ["true"]
+    onExited: function (code) { root.applyRenameCheck(code) }
   }
 
   Process {
@@ -1976,7 +2559,18 @@ Item {
         onActivated: root.close()
       }
 
-      MouseArea { anchors.fill: parent }
+      MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onClicked: function (mouse) {
+          if (root.menuOpen) { root.closeMenu(); return }
+          if (root.sendOpen) { root.closeSend(); return }
+          if (mouse.button === Qt.RightButton && root.opened && !root.terminalMode && !root.searchOpen
+              && !root.quickLook && !root.keySheet) {
+            root.openBackgroundMenu()
+          } else if (mouse.button === Qt.LeftButton) card.forceActiveFocus()
+        }
+      }
 
       ColumnLayout {
         anchors.fill: parent
@@ -2368,6 +2962,86 @@ Item {
                 spacing: Style.space(2)
 
                 Text {
+                  visible: root.pins.length > 0
+                  Layout.leftMargin: Style.space(6)
+                  Layout.topMargin: Style.space(2)
+                  text: "PINNED"
+                  color: Util.alpha(Commons.Color.popups.text, 0.38)
+                  font.family: Style.font.family
+                  font.pixelSize: Math.round(Style.font.caption * 0.8)
+                  font.letterSpacing: 1
+                }
+
+                ListView {
+                  id: pinList
+                  visible: root.pins.length > 0
+                  Layout.fillWidth: true
+                  Layout.preferredHeight: visible ? root.pins.length * root.placeHeight : 0
+                  model: root.pins
+                  interactive: false
+                  clip: true
+
+                  delegate: Rectangle {
+                    required property var modelData
+                    required property int index
+                    readonly property bool active: root.currentPath === modelData.path && !root.terminalMode
+                    width: pinList.width
+                    height: root.placeHeight
+                    radius: Style.space(4)
+                    color: root.placeDropped(index, "pins") ? Util.alpha(Commons.Color.accent, 0.45)
+                      : root.placeSelected(index, "pins") ? Util.alpha(Commons.Color.accent, 0.24)
+                      : active ? Util.alpha(Commons.Color.accent, 0.14)
+                      : pinMouse.containsMouse ? Util.alpha(Commons.Color.foreground, 0.06) : "transparent"
+
+                    Rectangle {
+                      visible: root.placeSelected(index, "pins")
+                      anchors.left: parent.left
+                      anchors.verticalCenter: parent.verticalCenter
+                      width: 2
+                      height: parent.height - 8
+                      radius: 1
+                      color: Commons.Color.accent
+                    }
+
+                    Text {
+                      anchors.left: parent.left
+                      anchors.leftMargin: Style.space(6)
+                      anchors.verticalCenter: parent.verticalCenter
+                      text: root.iconForEntry(modelData)
+                      color: modelData.isDir ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.55)
+                      font.family: Style.font.family
+                      font.pixelSize: Style.font.caption
+                    }
+
+                    Text {
+                      anchors.left: parent.left
+                      anchors.leftMargin: Style.space(22)
+                      anchors.right: parent.right
+                      anchors.rightMargin: Style.space(4)
+                      anchors.verticalCenter: parent.verticalCenter
+                      text: modelData.name
+                      elide: Text.ElideRight
+                      color: root.currentPath === modelData.path ? Commons.Color.popups.text : Util.alpha(Commons.Color.popups.text, 0.78)
+                      font.family: Style.font.family
+                      font.pixelSize: Style.font.caption
+                    }
+
+                    MouseArea {
+                      id: pinMouse
+                      anchors.fill: parent
+                      hoverEnabled: true
+                      acceptedButtons: Qt.LeftButton | Qt.RightButton
+                      onClicked: function (mouse) {
+                        root.placeCursor = root.placeIndexIn("pins", index)
+                        if (mouse.button === Qt.RightButton) { root.openItemMenu(modelData, "pin"); return }
+                        root.focusArea = "list"
+                        root.openPlace(modelData)
+                      }
+                    }
+                  }
+                }
+
+                Text {
                   Layout.leftMargin: Style.space(6)
                   Layout.topMargin: Style.space(2)
                   text: "PLACES"
@@ -2434,8 +3108,10 @@ Item {
                       id: placeMouse
                       anchors.fill: parent
                       hoverEnabled: true
-                      onClicked: {
+                      acceptedButtons: Qt.LeftButton | Qt.RightButton
+                      onClicked: function (mouse) {
                         root.placeCursor = root.placeIndexIn("places", index)
+                        if (mouse.button === Qt.RightButton) { root.openItemMenu(modelData, "place"); return }
                         root.focusArea = "list"
                         root.openPlace(modelData)
                       }
@@ -2502,8 +3178,10 @@ Item {
                       id: deviceMouse
                       anchors.fill: parent
                       hoverEnabled: true
-                      onClicked: {
+                      acceptedButtons: Qt.LeftButton | Qt.RightButton
+                      onClicked: function (mouse) {
                         root.placeCursor = root.placeIndexIn("devices", index)
+                        if (mouse.button === Qt.RightButton) { root.openItemMenu(modelData, "device"); return }
                         root.focusArea = "list"
                         root.openPlace(modelData)
                       }
@@ -2626,14 +3304,22 @@ Item {
                     id: rowMouse
                     anchors.fill: parent
                     hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
                     property point pressPos: Qt.point(0, 0)
                     onClicked: function (mouse) {
                       root.cursor = index
                       root.loadColumn2()
                       root.showPreview()
-                      if (mouse.button === Qt.RightButton) root.openMenu()
+                      if (mouse.button === Qt.RightButton) {
+                        if (root.pickedCount > 0 && root.picked[row.path] !== true) root.clearPicks()
+                        root.openMenu()
+                      }
                     }
-                    onDoubleClicked: { root.cursor = index; root.activate() }
+                    onDoubleClicked: function (mouse) {
+                      if (mouse.button === Qt.RightButton) return
+                      root.cursor = index
+                      root.activate()
+                    }
                     onPressed: function (m) {
                       if (m.button === Qt.RightButton) return
                       root.cursor = index
@@ -2642,7 +3328,7 @@ Item {
                       pressPos = Qt.point(m.x, m.y)
                     }
                     onPositionChanged: function (m) {
-                      if (!pressed) return
+                      if (!pressed || (m.buttons & Qt.LeftButton) === 0) return
                       if (!root.dragging) {
                         if (Math.abs(m.x - pressPos.x) < 8 && Math.abs(m.y - pressPos.y) < 8) return
                         root.startDrag(index)
@@ -2702,7 +3388,15 @@ Item {
                     id: col2Mouse
                     anchors.fill: parent
                     hoverEnabled: true
-                    onDoubleClicked: {
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: function (mouse) {
+                      if (mouse.button === Qt.RightButton) {
+                        var p = Browse.join(root.col2Path, modelData.name)
+                        root.openItemMenu({ path: p, name: modelData.name, isDir: modelData.isDir === true }, "col2")
+                      }
+                    }
+                    onDoubleClicked: function (mouse) {
+                      if (mouse.button === Qt.RightButton) return
                       var p = Browse.join(root.col2Path, modelData.name)
                       if (modelData.isDir) root.go(p)
                       else root.openFile(p)
@@ -2913,11 +3607,18 @@ Item {
                     id: row2Mouse
                     anchors.fill: parent
                     hoverEnabled: true
-                    onClicked: {
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: function (mouse) {
                       root.activePane = "right"
                       root.pane2Cursor = index
+                      if (mouse.button === Qt.RightButton)
+                        root.openItemMenu({ path: root.pane2PathOf(modelData), name: modelData.name, isDir: modelData.isDir === true }, "pane2")
                     }
-                    onDoubleClicked: { root.pane2Cursor = index; root.activatePane2() }
+                    onDoubleClicked: function (mouse) {
+                      if (mouse.button === Qt.RightButton) return
+                      root.pane2Cursor = index
+                      root.activatePane2()
+                    }
                   }
                 }
               }
@@ -2994,12 +3695,20 @@ Item {
                     MouseArea {
                       anchors.fill: parent
                       hoverEnabled: true
+                      acceptedButtons: Qt.LeftButton | Qt.RightButton
                       onClicked: function (mouse) {
                         root.cursor = index
                         root.showPreview()
-                        if (mouse.button === Qt.RightButton) root.openMenu()
+                        if (mouse.button === Qt.RightButton) {
+                          if (root.pickedCount > 0 && root.picked[cell.path] !== true) root.clearPicks()
+                          root.openMenu()
+                        }
                       }
-                      onDoubleClicked: { root.cursor = index; root.activate() }
+                      onDoubleClicked: function (mouse) {
+                        if (mouse.button === Qt.RightButton) return
+                        root.cursor = index
+                        root.activate()
+                      }
                     }
                   }
 
@@ -3151,7 +3860,14 @@ Item {
                   id: searchMouse
                   anchors.fill: parent
                   hoverEnabled: true
-                  onClicked: { root.searchCursor = index; root.activateSearch() }
+                  acceptedButtons: Qt.LeftButton | Qt.RightButton
+                  onClicked: function (mouse) {
+                    root.searchCursor = index
+                    if (mouse.button === Qt.RightButton) {
+                      if (modelData.fullPath)
+                        root.openItemMenu({ path: modelData.fullPath, name: modelData.name, isDir: modelData.isDir === true }, "search")
+                    } else root.activateSearch()
+                  }
                 }
               }
             }
@@ -3237,7 +3953,7 @@ Item {
 
                 Text {
                   Layout.fillWidth: true
-                  text: root.current ? root.current.name : "Quick Look"
+                  text: root.previewName !== "" ? root.previewName : "Quick Look"
                   elide: Text.ElideMiddle
                   color: Commons.Color.popups.text
                   font.family: Style.font.family
@@ -3246,7 +3962,7 @@ Item {
                 }
 
                 Text {
-                  text: root.factsLine(root.current)
+                  text: root.previewFacts
                   color: Util.alpha(Commons.Color.popups.text, 0.45)
                   font.family: Style.font.family
                   font.pixelSize: Style.font.caption
@@ -3324,7 +4040,7 @@ Item {
 
                   Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: root.current ? root.current.name : ""
+                    text: root.previewName
                     color: Util.alpha(Commons.Color.popups.text, 0.6)
                     font.family: Style.font.family
                     font.pixelSize: Style.font.body
@@ -3360,6 +4076,19 @@ Item {
             }
           }
 
+          // Click outside an open menu closes it, on left or right click.
+          MouseArea {
+            visible: root.menuOpen || root.sendOpen
+            enabled: visible
+            z: 5
+            anchors.fill: parent
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: function (mouse) {
+              if (root.menuOpen) root.closeMenu()
+              else root.closeSend()
+            }
+          }
+
           // ---- context menu --------------------------------------------
           Rectangle {
             visible: root.menuOpen
@@ -3368,7 +4097,7 @@ Item {
             anchors.rightMargin: Style.space(4)
             anchors.top: parent.top
             anchors.topMargin: Style.space(4)
-            width: Style.space(190)
+            width: Style.space(205)
             height: menuColumn.height + Style.space(10)
             radius: Style.space(6)
             color: Util.alpha(Commons.Color.background, 0.98)
@@ -3415,10 +4144,119 @@ Item {
                   MouseArea {
                     anchors.fill: parent
                     hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onEntered: root.menuCursor = index
-                    onClicked: root.runMenu(index)
+                    onClicked: function (mouse) {
+                      if (mouse.button === Qt.RightButton) root.closeMenu()
+                      else root.runMenu(index)
+                    }
                   }
                 }
+              }
+            }
+          }
+
+          // ---- LocalSend picker ----------------------------------------
+          Rectangle {
+            visible: root.sendOpen
+            z: 6
+            anchors.right: parent.right
+            anchors.rightMargin: Style.space(4)
+            anchors.top: parent.top
+            anchors.topMargin: Style.space(4)
+            width: Style.space(220)
+            height: sendColumn.height + Style.space(12)
+            radius: Style.space(6)
+            color: Util.alpha(Commons.Color.background, 0.98)
+            border.width: 1
+            border.color: Util.alpha(Commons.Color.popups.border, 0.7)
+
+            Column {
+              id: sendColumn
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.top: parent.top
+              anchors.topMargin: Style.space(6)
+              spacing: Style.space(2)
+
+              Text {
+                anchors.left: parent.left
+                anchors.leftMargin: Style.space(10)
+                text: "Send with LocalSend"
+                color: Commons.Color.accent
+                font.family: Style.font.family
+                font.pixelSize: Style.font.caption
+                font.bold: true
+              }
+
+              Text {
+                visible: root.sendScanning
+                anchors.left: parent.left
+                anchors.leftMargin: Style.space(10)
+                anchors.right: parent.right
+                anchors.rightMargin: Style.space(10)
+                text: "Looking for devices…"
+                color: Util.alpha(Commons.Color.popups.text, 0.6)
+                font.family: Style.font.family
+                font.pixelSize: Math.round(Style.font.caption * 0.9)
+              }
+
+              Text {
+                visible: !root.sendScanning && root.sendMessage !== ""
+                anchors.left: parent.left
+                anchors.leftMargin: Style.space(10)
+                anchors.right: parent.right
+                anchors.rightMargin: Style.space(10)
+                text: root.sendMessage
+                wrapMode: Text.Wrap
+                color: Util.alpha(Commons.Color.popups.text, 0.7)
+                font.family: Style.font.family
+                font.pixelSize: Math.round(Style.font.caption * 0.9)
+              }
+
+              Repeater {
+                model: root.sendPeers
+
+                Rectangle {
+                  required property var modelData
+                  required property int index
+                  width: sendColumn.width
+                  height: Style.space(24)
+                  color: index === root.sendCursor ? Util.alpha(Commons.Color.accent, 0.22) : "transparent"
+
+                  Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: Style.space(10)
+                    anchors.right: parent.right
+                    anchors.rightMargin: Style.space(10)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: modelData.name
+                    elide: Text.ElideRight
+                    color: Commons.Color.popups.text
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.caption
+                  }
+
+                  MouseArea {
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onEntered: root.sendCursor = index
+                    onClicked: function (mouse) {
+                      if (mouse.button === Qt.RightButton) root.closeSend()
+                      else root.chooseSendPeer(index)
+                    }
+                  }
+                }
+              }
+
+              Text {
+                anchors.left: parent.left
+                anchors.leftMargin: Style.space(10)
+                text: "Enter send · Esc close"
+                color: Util.alpha(Commons.Color.popups.text, 0.4)
+                font.family: Style.font.family
+                font.pixelSize: Math.round(Style.font.caption * 0.85)
               }
             }
           }

@@ -31,8 +31,10 @@ synonyms. Add terms only when a decision fixes their meaning.
 | Agency gate | The hard stop at the end of Grill. The Pilot records an agency result before the spec may start. |
 | Panel | A floating-window kind of Omarchy shell plugin. It is loaded when summoned. |
 | Summon | The shell IPC call that loads a shell plugin and opens it. |
-| Places | The Vantage Explorer rail's first section: home, the user folders, projects and the trash. |
-| Rail | The sidebar of the panel: Places and Devices. |
+| Pin | A folder or file kept in the rail's Pinned section, saved to `~/.local/share/vantageexplorer/pins.json`. |
+| Places | The Vantage Explorer rail's fixed section under Pinned: home, the user folders, projects and the trash. |
+| Rail | The sidebar of the panel: Pinned, Places and Devices. |
+| LocalSend | Nearby-device file sharing through the `localsend-cli` command. It sends files only, not folders. |
 | View | One of the four panel layouts: list, columns, grid, dual pane. |
 | Quick Look | The large preview of the selected file, opened with `Space`. |
 | Tag | One of seven theme-coloured marks on a file path, set with `T` then `1` to `7`. |
