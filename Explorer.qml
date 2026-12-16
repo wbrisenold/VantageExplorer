@@ -9,75 +9,229 @@ import qs.Ui
 import "model/Browse.js" as Browse
 
 // Vantage Explorer: a floating file explorer panel for the Omarchy shell.
+// It follows the design and keys of Flea (github.com/thisisgm/flea): a path
+// bar with breadcrumbs, a rail of places and devices, four views (list,
+// columns, grid, dual pane), Quick Look on Space, colour tags, ranked search,
+// tabs, a status bar, and a terminal tab in the folder on screen.
 // The host loads this Item on summon and calls open(payloadJson) / close().
 Item {
   id: root
 
   property bool opened: false
   property string home: ""
+  readonly property string pluginDir: Qt.resolvedUrl(".").toString().replace(/^file:\/\//, "").replace(/\/$/, "")
+
+  // ---- state -------------------------------------------------------------
+
   property var tabs: []
   property int tabIndex: 0
+  property string view: "list" // list | columns | grid | dual
+  property bool sidebarOn: true
   property var entries: []
   property var listRows: []
   property var places: []
   property int cursor: 0
   property string query: ""
   property int placeCursor: 0
-  property string focusArea: "list"
+  property string focusArea: "list" // list | places
   property string sort: "name"
   property bool showHidden: false
-  property bool previewOn: true
-  // Recent is a view, not a folder: the list holds full paths from the
-  // recently-used file and from what changed under the home folder.
-  property bool recentMode: false
-  property var recentRows: []
-  readonly property string pluginDir: Qt.resolvedUrl(".").toString().replace(/^file:\/\//, "").replace(/\/$/, "")
-
-  // none | filter | content | rename | mkdir | confirm | openwith | agents
-  property string inputMode: "none"
-  property string inputText: ""
   property string status: ""
+  property string freeSpace: ""
   property bool busy: false
 
+  // bottom prompt: none | filter | path | rename | mkdir
+  property string inputMode: "none"
+  property string inputText: ""
+
+  // Flea's four views and dual pane
+  property string pane2Path: ""
+  property var pane2Entries: []
+  property var pane2Rows: []
+  property int pane2Cursor: 0
+  property string pane2For: ""
+  property string activePane: "left"
+  // columns view: the children of the selected folder
+  property string col2Path: ""
+  property var col2Rows: []
+  property string col2For: ""
+
+  // quick look, search, key sheet, context menu
+  property bool quickLook: false
+  property bool searchOpen: false
+  property string searchMode: "name" // name | content
+  property string searchQuery: ""
+  property var searchRows: []
+  property int searchCursor: 0
+  property string searchFor: ""
+  property bool keySheet: false
+  property bool menuOpen: false
+  property int menuCursor: 0
+  property var menuItems: []
+
+  // tags: full path -> colour name
+  property var tags: ({})
+  property string tagsFile: ""
+  property string pendingTag: ""
+  property bool pendingTrash: false
+  readonly property var tagDefs: [
+    { name: "red", color: "#e06c75" },
+    { name: "orange", color: "#d19a66" },
+    { name: "yellow", color: "#e5c07b" },
+    { name: "green", color: "#98c379" },
+    { name: "blue", color: "#61afef" },
+    { name: "purple", color: "#c678dd" },
+    { name: "gray", color: "#8a8f98" }
+  ]
+
+  // clipboard and queue
+  property var pasteItems: []
+  property bool pasteCut: false
   property var queue: []
   property int queueTotal: 0
   property string queueLabel: ""
-  property var pasteItems: []
-  property bool pasteCut: false
-  property var openWith: []
-  property int openWithCursor: 0
-  property var agents: []
-  property string agentDefault: "codex"
+  property string doneText: ""
+  // undo journal
+  property var journal: []
+  property int journalMax: 20
+  property var undoQueue: []
+  property var undoEntry: null
+
+  // preview
+  property string previewKind: ""
+  property string previewImage: ""
+  property string previewThumb: ""
+  property string previewText: ""
+  property string previewMime: ""
+  property string previewQueued: ""
+  property int thumbSeq: 0
+
+  readonly property int panelWidth: Style.space(560)
+  readonly property int panelHeight: Style.space(560)
+  readonly property int rowHeight: Style.space(26)
+  readonly property int placeHeight: Style.space(24)
+  readonly property int tabStripHeight: Style.space(26)
+  readonly property int totalTabs: tabs.length + termSessions.length
 
   readonly property string currentPath: (tabIndex >= 0 && tabIndex < tabs.length) ? tabs[tabIndex].path : home
   readonly property var current: (cursor >= 0 && cursor < listRows.length) ? listRows[cursor] : null
-  readonly property int panelWidth: Style.space(560)
-  readonly property int panelHeight: Style.space(560)
-  readonly property int rowHeight: Style.space(30)
+  readonly property var currentPane2: (pane2Cursor >= 0 && pane2Cursor < pane2Rows.length) ? pane2Rows[pane2Cursor] : null
+  readonly property bool promptVisible: (terminalMode && !kwiReady) || (inputMode !== "none" && !searchOpen)
 
-  // The tab strip shrinks its tabs before it scrolls. Two fixed buttons sit at
-  // its right end, so neither the plus nor the terminal button can slide out.
-  readonly property int pinnedTabButtons: 2
+  readonly property var keyHelp: [
+    { a: "Move / parent / open", k: "j k / h / l" },
+    { a: "Open with default app", k: "Enter" },
+    { a: "Quick Look", k: "Space" },
+    { a: "Select / extend selection", k: "v / Shift+↑↓" },
+    { a: "Copy / cut / paste", k: "y x p  ·  ^c ^x ^v" },
+    { a: "Rename / trash", k: "r or F2 / dd or Del" },
+    { a: "Undo", k: "z  ·  ^z" },
+    { a: "Tag selection", k: "T, then 1 to 7" },
+    { a: "New folder", k: "^⇧n" },
+    { a: "Search names", k: "f  ·  ^f" },
+    { a: "Search inside files", k: "^g" },
+    { a: "Filter the list", k: "/" },
+    { a: "Enter a path", k: ":" },
+    { a: "List / columns / grid / dual", k: "^1 ^2 ^3 ^4" },
+    { a: "New / close / switch tab", k: "t / w / 1 to 9" },
+    { a: "Terminal tab here", k: "^t" },
+    { a: "Terminal window here", k: "^⇧t" },
+    { a: "Context menu", k: "m or right click" },
+    { a: "Show hidden files", k: "." },
+    { a: "Cycle the sort", k: "s" },
+    { a: "Sidebar / copy path", k: "^b / ^⇧c" },
+    { a: "Close panel", k: "q or Esc" }
+  ]
+
+  // ---- helpers -----------------------------------------------------------
+
   function tabWidthFor(count) {
-    if (count <= 0) return Style.space(98)
-    var room = Math.max(Style.space(80), tabStrip.width - Style.space(24) * pinnedTabButtons - Style.space(10))
-    var w = Math.floor((room - count * Style.space(2)) / count)
-    return Math.max(Style.space(72), Math.min(Style.space(160), w))
+    if (count <= 0) return Style.space(100)
+    var room = Math.max(Style.space(90), tabStrip.width - Style.space(2) * count)
+    return Math.max(Style.space(74), Math.min(Style.space(150), Math.floor(room / count)))
   }
-  readonly property int placeHeight: Style.space(24)
-  readonly property bool promptVisible: (terminalMode && !kwiReady) || (inputMode !== "none" && inputMode !== "openwith" && inputMode !== "path")
 
-  // ---- state -------------------------------------------------------------
+  function iconForPlace(name) {
+    if (name === "Home") return "\uf015"
+    if (name === "Downloads") return "\uf019"
+    if (name === "Documents") return "\uf15c"
+    if (name === "Music") return "\uf001"
+    if (name === "Pictures") return "\uf03e"
+    if (name === "Videos") return "\uf008"
+    if (name === "Projects") return "\uf07b"
+    if (name === "Trash") return "\uf1f8"
+    return "\uf0a0"
+  }
+
+  function iconForEntry(entry) {
+    if (!entry) return "\uf15b"
+    if (entry.isDir) return "\uf07b"
+    var ext = Browse.extension(entry.name)
+    if (ext === "pdf") return "\uf1c1"
+    if (ext === "zip" || ext === "gz" || ext === "xz" || ext === "tar" || ext === "zst" || ext === "7z" || ext === "rar") return "\uf1c6"
+    if (ext === "png" || ext === "jpg" || ext === "jpeg" || ext === "gif" || ext === "webp" || ext === "svg" || ext === "bmp" || ext === "avif" || ext === "heic") return "\uf03e"
+    if (ext === "mp4" || ext === "mkv" || ext === "webm" || ext === "mov" || ext === "avi") return "\uf008"
+    if (ext === "mp3" || ext === "flac" || ext === "wav" || ext === "ogg" || ext === "m4a") return "\uf001"
+    if (Browse.kindOf(entry.name) === "text") return "\uf15c"
+    return "\uf15b"
+  }
+
+  function kindLabel(entry) {
+    if (!entry) return ""
+    if (entry.isDir) return "Folder"
+    var k = Browse.kindOf(entry.name)
+    if (k === "image") return "Image"
+    if (k === "video") return "Video"
+    if (k === "text") return "Text"
+    var ext = Browse.extension(entry.name)
+    return ext ? ext.toUpperCase() + " file" : "File"
+  }
+
+  function factsLine(entry) {
+    if (!entry) return ""
+    var parts = [kindLabel(entry)]
+    if (!entry.isDir) parts.push(Browse.size(entry.size))
+    if (entry.mtime) parts.push(Browse.time(entry.mtime))
+    return parts.join(" · ")
+  }
+
+  // Breadcrumbs for the path bar: each piece carries the path it opens.
+  function pathParts(path) {
+    var p = String(path || "/")
+    if (p === "/") return [{ name: "/", path: "/" }]
+    var clean = p.replace(/\/+$/, "")
+    var pieces = clean.split("/")
+    var out = []
+    var acc = ""
+    for (var i = 0; i < pieces.length; i++) {
+      if (pieces[i] === "") continue
+      acc += "/" + pieces[i]
+      out.push({ name: pieces[i], path: acc })
+    }
+    return out
+  }
+
+  function scrollCrumbs() {
+    if (!crumbFlick) return
+    crumbFlick.contentX = Math.max(0, crumbFlick.contentWidth - crumbFlick.width)
+  }
+
+  function promptPrefix() {
+    if (terminalMode) return "$"
+    if (inputMode === "filter") return "/"
+    if (inputMode === "path") return ":"
+    if (inputMode === "rename") return "rename:"
+    if (inputMode === "mkdir") return "folder:"
+    return ""
+  }
+
+  // ---- tabs and history --------------------------------------------------
 
   function setTab(path) {
     var next = tabs.slice()
     next[tabIndex] = { path: path, title: Browse.base(path), cursor: 0, query: "", hist: hist, hat: histAt }
     tabs = next
   }
-
-  // ---- history -----------------------------------------------------------
-  // A walk through folders keeps a trail: up and down the tree from the
-  // keyboard (Backspace, places, a typed path) are all steps on it.
 
   property var hist: []
   property int histAt: -1
@@ -95,12 +249,16 @@ Item {
   function loadFolder(path) {
     clearPicks()
     termIndex = -1
-    recentMode = false
     cursor = 0
     query = ""
     setTab(path)
     saveSession()
     refresh()
+  }
+
+  function upFolder() {
+    if (terminalMode) return
+    go(Browse.parent(currentPath))
   }
 
   function back() {
@@ -117,15 +275,11 @@ Item {
     return true
   }
 
-  // A row may carry its own full path (Recent), or a name inside the folder
-  // on screen. Every action reads the path through here.
   function rowPath(entry) {
     if (!entry) return ""
     return entry.fullPath ? entry.fullPath : Browse.join(currentPath, entry.name)
   }
 
-  // A tab keeps its listing, so a switch paints the old rows at once and the
-  // fresh find swaps them in a moment later.
   function saveTabState() {
     if (tabIndex < 0 || tabIndex >= tabs.length) return
     var next = tabs.slice()
@@ -145,11 +299,9 @@ Item {
     tabs = next
   }
 
-  // Every tab has the same width, so the offset is arithmetic: no row lookup
-  // and no dependence on the delegates existing yet.
   function revealTab() {
     if (!tabFlick || tabFlick.width <= 0) return
-    var count = tabs.length + termSessions.length
+    var count = totalTabs
     if (count <= 0) return
     var w = tabWidthFor(count)
     var i = termIndex >= 0 ? tabs.length + termIndex : tabIndex
@@ -167,7 +319,6 @@ Item {
     saveTabState()
     clearPicks()
     termIndex = -1
-    recentMode = false
     var tab = tabs[index]
     tabIndex = index
     var trail = tab.hist && tab.hist.length > 0 ? tab.hist : [tab.path]
@@ -178,7 +329,9 @@ Item {
       listRows = tab.rows || []
       cursor = Math.min(tab.cursor || 0, Math.max(0, listRows.length - 1))
       query = tab.query || ""
+      revealCursor()
       showPreview()
+      loadColumn2()
     } else {
       cursor = tab.cursor || 0
       query = tab.query || ""
@@ -194,7 +347,6 @@ Item {
     hist = [path]
     histAt = 0
     termIndex = -1
-    recentMode = false
     saveTabState()
     var next = tabs.slice()
     next.push({ path: path, title: Browse.base(path), cursor: 0, query: "", hist: [path], hat: 0 })
@@ -204,11 +356,11 @@ Item {
     query = ""
     saveSession()
     refresh()
+    Qt.callLater(root.revealTab)
   }
 
   function closeTabAt(index) {
     if (index < 0 || index >= tabs.length) return
-    // The last tab does not leave the panel empty: it goes home.
     if (tabs.length === 1) { closeTab(); return }
     if (index === tabIndex) { closeTab(); return }
     saveTabState()
@@ -222,7 +374,6 @@ Item {
   function closeTab() {
     if (tabs.length === 0) return
     if (tabs.length === 1) {
-      // Nothing else to show, so the panel returns to home in the same tab.
       if (!home) return
       clearPicks()
       hist = [home]
@@ -230,7 +381,6 @@ Item {
       loadFolder(home)
       return
     }
-    recentMode = false
     var next = tabs.slice()
     next.splice(tabIndex, 1)
     tabs = next
@@ -243,14 +393,22 @@ Item {
 
   // ---- listing -----------------------------------------------------------
 
+  property string lastListing: ""
+  property var sortedCache: []
+  property int entriesSeq: 0
+  property int sortedSeq: -1
+  property string sortedMode: ""
+  property int displayCap: 2000
+  property int cappedFrom: 0
+
   function refresh() {
-    if (recentMode) { loadRecent(); return }
     if (!currentPath) return
     busy = true
     status = ""
     listProc.command = ["find", "-L", currentPath, "-maxdepth", "1", "-mindepth", "1",
       "-printf", "%y\t%s\t%T@\t%f\n"]
     listProc.running = true
+    if (view === "dual" && !pane2Path) { pane2Path = currentPath; refreshPane2() }
     loadFreeSpace()
   }
 
@@ -270,47 +428,137 @@ Item {
     entriesSeq = entriesSeq + 1
   }
 
-  // The sorted list is built once per listing and sort, so typing in the
-  // filter only filters. A folder of thousands sorts once, not per keystroke.
   function rebuild() {
-    var source = recentMode ? recentRows : entries
     if (sortedSeq !== entriesSeq || sortedMode !== sort) {
-      sortedCache = Browse.sorted(source, sort)
+      sortedCache = Browse.sorted(entries, sort)
       sortedSeq = entriesSeq
       sortedMode = sort
     }
-    var rows = Browse.filtered(sortedCache, query, showHidden)
+    var rows = []
+    if (query.indexOf("tag:") === 0) {
+      var want = query.substring(4).trim().toLowerCase()
+      for (var i = 0; i < sortedCache.length; i++) {
+        var e = sortedCache[i]
+        if (!showHidden && e.hidden) continue
+        if (String(tags[rowPath(e)] || "").toLowerCase() === want) rows.push(e)
+      }
+    } else {
+      rows = Browse.filtered(sortedCache, query, showHidden)
+    }
     cappedFrom = rows.length
     listRows = rows.length > displayCap ? rows.slice(0, displayCap) : rows
     if (cursor >= listRows.length) cursor = Math.max(0, listRows.length - 1)
     if (cursor < 0) cursor = 0
-    list.positionViewAtIndex(cursor, ListView.Contain)
+    revealCursor()
+    loadColumn2()
     showPreview()
   }
 
   function move(delta) {
     if (listRows.length === 0) return
     cursor = Math.max(0, Math.min(listRows.length - 1, cursor + delta))
-    list.positionViewAtIndex(cursor, ListView.Contain)
+    revealCursor()
+    loadColumn2()
     showPreview()
+  }
+
+  function revealCursor() {
+    if (view === "grid") grid.positionViewAtIndex(cursor, GridView.Contain)
+    else if (view !== "dual" || activePane === "left") list.positionViewAtIndex(cursor, ListView.Contain)
   }
 
   function selectedPath() {
     return current ? rowPath(current) : ""
   }
 
+  // ---- four views --------------------------------------------------------
+
+  function setView(v) {
+    if (v !== "list" && v !== "columns" && v !== "grid" && v !== "dual") return
+    view = v
+    saveSession()
+    if (v === "columns") loadColumn2()
+    if (v === "dual") {
+      if (!pane2Path) pane2Path = currentPath
+      refreshPane2()
+    }
+    if (v === "grid") Qt.callLater(function() { grid.positionViewAtIndex(cursor, GridView.Contain) })
+    else if (v === "list") Qt.callLater(function() { list.positionViewAtIndex(cursor, ListView.Contain) })
+    card.forceActiveFocus()
+  }
+
+  // Columns view: the selected folder opens its children in the next column.
+  function loadColumn2() {
+    if (view !== "columns") return
+    var e = current
+    if (!e || !e.isDir) { col2Path = ""; col2For = ""; col2Rows = []; return }
+    var p = rowPath(e)
+    if (p === col2Path || p === col2For) return
+    col2For = p
+    col2Proc.command = ["find", "-L", p, "-maxdepth", "1", "-mindepth", "1",
+      "-printf", "%y\t%s\t%T@\t%f\n"]
+    col2Proc.running = true
+  }
+
+  function applyListingCol2(text) {
+    if (col2For === "") return
+    col2Path = col2For
+    var rows = Browse.filtered(Browse.sorted(Browse.parseFind(text), sort), "", showHidden)
+    col2Rows = rows.slice(0, 200)
+  }
+
+  // Dual pane: the right pane is its own folder with its own cursor.
+  function refreshPane2() {
+    if (!pane2Path) { pane2Entries = []; pane2Rows = []; pane2Cursor = 0; return }
+    pane2For = pane2Path
+    list2Proc.command = ["find", "-L", pane2Path, "-maxdepth", "1", "-mindepth", "1",
+      "-printf", "%y\t%s\t%T@\t%f\n"]
+    list2Proc.running = true
+  }
+
+  function applyListing2(text) {
+    if (pane2For === "") return
+    pane2Entries = Browse.parseFind(text)
+    rebuildPane2()
+  }
+
+  function rebuildPane2() {
+    var rows = Browse.filtered(Browse.sorted(pane2Entries, sort), "", showHidden)
+    pane2Rows = rows.length > displayCap ? rows.slice(0, displayCap) : rows
+    if (pane2Cursor >= pane2Rows.length) pane2Cursor = Math.max(0, pane2Rows.length - 1)
+    if (pane2Cursor < 0) pane2Cursor = 0
+  }
+
+  function pane2PathOf(entry) {
+    return entry ? Browse.join(pane2Path, entry.name) : ""
+  }
+
+  function movePane2(delta) {
+    if (pane2Rows.length === 0) return
+    pane2Cursor = Math.max(0, Math.min(pane2Rows.length - 1, pane2Cursor + delta))
+    list2.positionViewAtIndex(pane2Cursor, ListView.Contain)
+  }
+
+  function goPane2(path) {
+    if (!path) return
+    pane2Path = path
+    pane2Cursor = 0
+    refreshPane2()
+  }
+
+  function activatePane2() {
+    var e = currentPane2
+    if (!e) return
+    var p = pane2PathOf(e)
+    if (e.isDir) goPane2(p)
+    else openFile(p)
+  }
+
   // ---- multi-select ------------------------------------------------------
-  // Space picks the row under the cursor, Shift widens the range. Copy, cut,
-  // trash and drag then use every picked path; with no picks they use the row
-  // under the cursor, so single-file use is unchanged.
 
   property var picked: ({})
   property int pickedCount: 0
   property int pickAnchor: -1
-
-  function isPicked(path) {
-    return picked[path] === true
-  }
 
   function pickCount(map) {
     var n = 0
@@ -318,7 +566,6 @@ Item {
     return n
   }
 
-  // Picked rows in list order, so a paste and a drag keep the screen order.
   function pickList() {
     var out = []
     for (var i = 0; i < listRows.length; i++) {
@@ -352,7 +599,7 @@ Item {
     picked = next
     pickedCount = pickCount(next)
     pickAnchor = cursor
-    status = pickedCount > 0 ? pickedCount + (pickedCount === 1 ? " picked" : " picked") : ""
+    status = pickedCount > 0 ? pickedCount + " picked" : ""
   }
 
   function extendPick(to) {
@@ -366,7 +613,7 @@ Item {
     picked = next
     pickedCount = pickCount(next)
     cursor = to
-    list.positionViewAtIndex(cursor, ListView.Contain)
+    revealCursor()
     showPreview()
     status = pickedCount + " picked"
   }
@@ -381,22 +628,17 @@ Item {
 
   // ---- drag and drop -----------------------------------------------------
 
-  // Drag a row onto a folder or a place and the file moves there. This works
-  // inside the panel only: a layer-shell surface cannot hand a file to another
-  // application on Wayland.
   property bool dragging: false
   property var dragPaths: []
-  property string dragPath: ""
   property string dragName: ""
   property real dragX: 0
   property real dragY: 0
   property int dropRow: -1
   property int dropPlace: -1
-  property int dropTab: -1
+  property string dropPath: ""
   property string dropHint: ""
-  property string pendingMoveFrom: ""
-  property string pendingMoveTo: ""
-  property string pendingMoveLabel: ""
+  property var moveCheckPaths: []
+  property string moveCheckDir: ""
 
   function startDrag(index) {
     var row = listRows[index]
@@ -404,45 +646,37 @@ Item {
     var paths = picked[rowPath(row)] === true ? pickList() : []
     if (paths.length === 0) paths = [rowPath(row)]
     dragging = true
-    dropTab = -1
     dragPaths = paths
-    dragPath = paths[0]
     dragName = paths.length > 1 ? paths.length + " items" : row.name
     dropRow = -1
     dropPlace = -1
+    dropPath = ""
     dropHint = ""
   }
 
-  // Which folder or place sits under a point in the panel. Rows and places
-  // have a fixed height, so the index is arithmetic: no hit test per row.
   function targetAt(x, y) {
-    // A tab stands for the folder it shows, so a drop on a tab moves there.
-    var s = tabFlick.mapFromItem(card, x, y)
-    if (s.x >= 0 && s.y >= 0 && s.x < tabFlick.width && s.y < tabFlick.height) {
-      var count = tabs.length + termSessions.length
-      var step = tabWidthFor(count) + Style.space(2)
-      var ti = Math.floor((s.x + tabFlick.contentX) / step)
-      if (ti >= 0 && ti < count) {
-        var dir = ti < tabs.length
-          ? tabs[ti].path
-          : (termSessions[ti - tabs.length] ? termSessions[ti - tabs.length].dir : "")
-        return { place: -1, row: -1, tab: ti, path: dir }
+    if (sidebarOn) {
+      var p = placeList.mapFromItem(card, x, y)
+      if (p.x >= 0 && p.y >= 0 && p.x < placeList.width && p.y < placeList.height) {
+        var pi = Math.floor((p.y + placeList.contentY) / placeHeight)
+        if (pi >= 0 && pi < basePlaces.length && basePlaces[pi].path !== currentPath) {
+          return { place: pi, row: -1, path: basePlaces[pi].path }
+        }
       }
-    }
-    var p = placeList.mapFromItem(card, x, y)
-    if (p.x >= 0 && p.y >= 0 && p.x < placeList.width && p.y < placeList.height) {
-      var pi = Math.floor((p.y + placeList.contentY) / placeHeight)
-      if (pi >= 0 && pi < places.length && places[pi].isDir !== false && places[pi].recent !== true && places[pi].path !== currentPath) {
-        return { place: pi, row: -1, tab: -1, path: places[pi].path }
+      var d = deviceList.mapFromItem(card, x, y)
+      if (d.x >= 0 && d.y >= 0 && d.x < deviceList.width && d.y < deviceList.height) {
+        var di = Math.floor((d.y + deviceList.contentY) / placeHeight)
+        if (di >= 0 && di < mountPlaces.length && mountPlaces[di].path !== currentPath) {
+          return { place: basePlaces.length + di, row: -1, path: mountPlaces[di].path }
+        }
       }
-      if (pi >= 0 && pi < places.length) return { place: pi, row: -1, tab: -1, path: "" }
     }
     var q = list.mapFromItem(card, x, y)
     if (q.x >= 0 && q.y >= 0 && q.x < list.width && q.y < list.height) {
       var ri = Math.floor((q.y + list.contentY) / rowHeight)
       if (ri >= 0 && ri < listRows.length) {
-        if (listRows[ri].isDir) return { place: -1, row: ri, tab: -1, path: rowPath(listRows[ri]) }
-        return { place: -1, row: ri, tab: -1, path: "" }
+        if (listRows[ri].isDir) return { place: -1, row: ri, path: rowPath(listRows[ri]) }
+        return { place: -1, row: -1, path: "" }
       }
     }
     return null
@@ -452,48 +686,52 @@ Item {
     dragX = x
     dragY = y
     var t = targetAt(x, y)
-    dropRow = t ? (t.row === undefined ? -1 : t.row) : -1
-    dropPlace = t ? (t.place === undefined ? -1 : t.place) : -1
-    dropTab = t && t.tab !== undefined ? t.tab : -1
-    if (!t) dropHint = ""
-    else if (t.path === "") dropHint = "Not a folder"
-    else if (t.path === currentPath || t.path === Browse.parent(dragPath)) dropHint = "Already here"
-    else if (dragPath === t.path || dragPath.indexOf(t.path + "/") === 0) dropHint = "Cannot move into itself"
-    else if (t.tab !== undefined && t.tab >= 0) dropHint = "Move into tab " + Browse.base(t.path)
-    else dropHint = "Move into " + Browse.base(t.path)
+    dropRow = t && t.row !== undefined ? t.row : -1
+    dropPlace = t && t.place !== undefined ? t.place : -1
+    dropPath = t && t.path ? t.path : ""
+    dropHint = dropPath !== "" ? "Move to " + Browse.base(dropPath) : ""
   }
 
   function finishDrag() {
-    var t = targetAt(dragX, dragY)
-    var src = dragPath
-    var name = dragName
+    var dir = dropPath
     var paths = dragPaths
-    cancelDrag()
-    if (!t || !src || t.path === "") { status = "Drop cancelled"; return }
-    if (t.path === currentPath || t.path === Browse.parent(src)) { status = name + " is already here"; return }
-    if (src === t.path || src.indexOf(t.path + "/") === 0) { status = "Cannot move a folder into itself"; return }
-    // A drop on a tab shows that tab, so the moved file is in view.
-    if (t.tab !== undefined && t.tab >= 0) {
-      if (t.tab < tabs.length) selectTab(t.tab)
-      else termIndex = t.tab - tabs.length
+    var ok = []
+    for (var i = 0; i < paths.length; i++) {
+      // A folder cannot move into itself or into its own subfolder.
+      if (dir === paths[i]) continue
+      if (dir.indexOf(paths[i] + "/") === 0) continue
+      ok.push(paths[i])
     }
-    if (paths.length > 1) { moveMany(t.path, paths); return }
-    moveTo(t.path, src)
+    dragging = false
+    dropRow = -1
+    dropPlace = -1
+    dropPath = ""
+    dropHint = ""
+    dragPaths = []
+    dragName = ""
+    if (dir !== "" && ok.length > 0) moveMany(dir, ok)
   }
 
-  // A multi-file drop checks every target name before the first move, so a
-  // clash leaves the whole drop alone instead of half of it done.
+  function cancelDrag() {
+    dragging = false
+    dropRow = -1
+    dropPlace = -1
+    dropPath = ""
+    dropHint = ""
+    dragPaths = []
+    dragName = ""
+  }
+
   function moveMany(dir, paths) {
-    var check = ["sh", "-c", "for p in \"$@\"; do [ -e \"$1/$(basename \"$p\")\" ] && exit 1; done; exit 0", "sh", dir]
-    for (var i = 0; i < paths.length; i++) check.push(paths[i])
+    if (!dir || paths.length === 0) return
+    var targets = []
+    for (var i = 0; i < paths.length; i++) targets.push(Browse.join(dir, Browse.base(paths[i])))
     moveCheckPaths = paths
     moveCheckDir = dir
-    existsProc.command = check
+    existsProc.command = ["sh", "-c",
+      "for p in \"$@\"; do if [ -e \"$p\" ] || [ -L \"$p\" ]; then exit 0; fi; done; exit 1", "sh"].concat(targets)
     existsProc.running = true
   }
-
-  property var moveCheckPaths: []
-  property string moveCheckDir: ""
 
   function applyMoveMany(code) {
     var paths = moveCheckPaths
@@ -501,49 +739,17 @@ Item {
     moveCheckPaths = []
     moveCheckDir = ""
     if (paths.length === 0) return
-    if (code !== 0) { status = "A name already exists there"; return }
+    if (code === 0) { status = "A name already exists there"; return }
     var items = []
+    var pairs = []
     for (var i = 0; i < paths.length; i++) {
-      items.push({ cmd: ["mv", "--", paths[i], Browse.join(dir, Browse.base(paths[i]))], label: "Move " + Browse.base(paths[i]) })
+      var to = Browse.join(dir, Browse.base(paths[i]))
+      items.push({ cmd: ["mv", "--", paths[i], to], label: "Move " + Browse.base(paths[i]) })
+      pairs.push([paths[i], to])
     }
+    journalPush({ kind: "move", pairs: pairs, label: "move " + pairs.length + (pairs.length === 1 ? " item" : " items") })
     runQueue(items, "Moved")
-    journalPush({ kind: "move", pairs: pairs, label: "move " + pairs.length + " items" })
     clearPicks()
-  }
-
-  function cancelDrag() {
-    dragging = false
-    dropTab = -1
-    dragPaths = []
-    dragPath = ""
-    dragName = ""
-    dropRow = -1
-    dropPlace = -1
-    dropHint = ""
-  }
-
-  // A move never overwrites: the target is tested first and a clash stops it.
-  // The name comes from the source path, not the row: a Recent row carries a
-  // relative path, and joining that onto the target would nest it wrongly.
-  function moveTo(dir, src) {
-    var name = Browse.base(src)
-    pendingMoveFrom = src
-    pendingMoveTo = Browse.join(dir, name)
-    pendingMoveLabel = name + " to " + Browse.base(dir)
-    existsProc.command = ["sh", "-c", "test -e \"$1\" || test -L \"$1\"", "sh", pendingMoveTo]
-    existsProc.running = true
-  }
-
-  function applyMoveCheck(code) {
-    var from = pendingMoveFrom
-    var to = pendingMoveTo
-    var label = pendingMoveLabel
-    pendingMoveFrom = ""
-    pendingMoveTo = ""
-    pendingMoveLabel = ""
-    if (code === 0) { status = Browse.base(to) + " already exists there"; return }
-    runQueue([{ cmd: ["mv", "--", from, to], label: label }], "Moved")
-    journalPush({ kind: "move", pairs: [[from, to]], label: "move " + Browse.base(from) })
   }
 
   // ---- preview -----------------------------------------------------------
@@ -554,38 +760,35 @@ Item {
     mimeProc.running = false
   }
 
-  // Moving the cursor used to start a process per row, which cost more than
-  // the drawing. The preview waits for the cursor to settle, then reads once.
   function showPreview() {
     stopPreview()
-    preview.imageSource = ""
-    preview.text = ""
-    preview.thumbPath = ""
+    previewImage = ""
+    previewText = ""
+    previewThumb = ""
+    previewMime = ""
     previewQueued = ""
     var entry = current
-    if (!entry || !previewOn) return
-    if (entry.isDir) {
-      preview.kind = "folder"
-      return
-    }
+    if (!entry) { previewKind = ""; return }
+    if (entry.isDir) { previewKind = "folder"; return }
     previewQueued = rowPath(entry)
+    previewKind = Browse.kindOf(entry.name)
     previewTimer.restart()
   }
 
   function applyPreview() {
     var entry = current
-    if (!entry || !previewOn) return
+    if (!entry || entry.isDir) return
     var path = rowPath(entry)
     if (path !== previewQueued) return
-    preview.kind = Browse.kindOf(entry.name)
-    if (preview.kind === "image") {
-      preview.imageSource = "file://" + encodeURI(path)
-    } else if (preview.kind === "video") {
+    if (previewKind === "image") {
+      previewImage = "file://" + encodeURI(path)
+    } else if (previewKind === "video") {
+      thumbSeq = thumbSeq + 1
       thumbProc.thumbFile = "/tmp/vantageexplorer-thumb.png"
       thumbProc.command = ["ffmpegthumbnailer", "-i", path, "-o",
         thumbProc.thumbFile, "-s", "512", "-q", "6", "-f"]
       thumbProc.running = true
-    } else if (preview.kind === "text") {
+    } else if (previewKind === "text") {
       textProc.command = ["head", "-c", "4000", "--", path]
       textProc.running = true
     } else {
@@ -601,15 +804,16 @@ Item {
     inputText = initial || ""
     prompt.text = inputText
     prompt.forceActiveFocus()
-    if (mode === "filter") prompt.selectAll()
+    if (mode === "filter" || mode === "path" || mode === "rename") prompt.selectAll()
   }
 
   function startPathEdit() {
     if (terminalMode) return
     inputMode = "path"
-    pathText.text = currentPath
-    pathText.forceActiveFocus()
-    pathText.selectAll()
+    inputText = currentPath
+    prompt.text = currentPath
+    prompt.forceActiveFocus()
+    prompt.selectAll()
   }
 
   function resolvePath(text) {
@@ -620,10 +824,10 @@ Item {
     return p
   }
 
-  // The folder is tested before the list is torn down, so a typo leaves the
-  // panel where it was and says why.
+  property string pendingFolder: ""
+
   function submitPath() {
-    var raw = pathText.text.trim()
+    var raw = prompt.text.trim()
     var p = resolvePath(raw)
     endInput()
     if (raw === "") return
@@ -631,8 +835,6 @@ Item {
     pathCheckProc.command = ["sh", "-c", "test -d \"$1\"", "sh", p]
     pathCheckProc.running = true
   }
-
-  property string pendingFolder: ""
 
   function applyPathCheck(code) {
     var p = pendingFolder
@@ -644,34 +846,20 @@ Item {
   function endInput() {
     inputMode = "none"
     inputText = ""
-    pathText.text = Qt.binding(function() { return root.currentPath })
+    prompt.text = ""
     card.forceActiveFocus()
   }
 
   function submitInput() {
-    // Agent mode wins over terminal mode: an agent is a full-screen program and
-    // needs its own window, so its name never goes down the line-based shell.
-    if (inputMode === "agents") { launchAgent(prompt.text); return }
-    if (terminalMode) {
-      var cmd = prompt.text
-      prompt.text = ""
-      termRun(cmd)
-      prompt.forceActiveFocus()
-      return
-    }
     var value = prompt.text.trim()
     if (inputMode === "filter") { query = value; rebuild(); endInput(); return }
-    if (inputMode === "content") { startContentSearch(value); return }
-    if (inputMode === "deep") { startDeepSearch(value); return }
+    if (inputMode === "path") { submitPath(); return }
     if (inputMode === "mkdir") { makeFolder(value); return }
     if (inputMode === "rename") { renameTo(value); return }
-    if (inputMode === "confirm") { resolveConfirm(value.toLowerCase() === "y" || value.toLowerCase() === "yes"); return }
     endInput()
   }
 
   function cancelInput() {
-    if (terminalMode) { closeTerminalTab(); return }
-    if (inputMode === "confirm") { resolveConfirm(false); return }
     if (inputMode === "filter") { query = ""; rebuild() }
     endInput()
   }
@@ -679,7 +867,6 @@ Item {
   // ---- file actions ------------------------------------------------------
 
   function makeFolder(name) {
-    if (recentMode) { status = "Recent is a view; open a folder first"; endInput(); return }
     if (!name || name.indexOf("/") !== -1) { status = "name must not contain /"; endInput(); return }
     var target = Browse.join(currentPath, name)
     for (var i = 0; i < entries.length; i++) {
@@ -693,7 +880,7 @@ Item {
     var entry = current
     if (!entry || !name || name.indexOf("/") !== -1) { status = "name must not contain /"; endInput(); return }
     if (name === Browse.base(rowPath(entry))) { endInput(); return }
-    for (var i = 0; !recentMode && i < entries.length; i++) {
+    for (var i = 0; i < entries.length; i++) {
       if (entries[i].name === name) { status = "already exists: " + name; endInput(); return }
     }
     var from = rowPath(entry)
@@ -713,55 +900,25 @@ Item {
   }
 
   function paste() {
-    if (recentMode) { status = "Recent is a view; open a folder first"; return }
     if (pasteItems.length === 0) { status = "Nothing to paste"; return }
-    var targets = []
-    var clash = false
-    for (var i = 0; i < pasteItems.length; i++) {
-      var name = Browse.base(pasteItems[i])
-      targets.push(Browse.join(currentPath, name))
-      for (var j = 0; j < entries.length; j++) {
-        if (entries[j].name === name) clash = true
-      }
-    }
-    if (clash) {
-      pendingTargets = targets
-      startInput("confirm", "")
-      return
-    }
-    startPaste()
-  }
-
-  property var pendingTargets: []
-
-  function resolveConfirm(overwrite) {
-    if (!overwrite) { status = "Paste cancelled"; pendingTargets = []; endInput(); return }
-    startPaste()
-  }
-
-  function startPaste() {
     var items = []
     var made = []
     var moved = []
-    var overwrite = pendingTargets.length > 0
     for (var i = 0; i < pasteItems.length; i++) {
       var src = pasteItems[i]
-      var dst = overwrite ? pendingTargets[i] : Browse.join(currentPath, Browse.base(src))
-      var cp = overwrite ? ["cp", "-a", "-f", "--", src, dst] : ["cp", "-a", "--", src, dst]
-      items.push({ cmd: cp, label: (pasteCut ? "Move " : "Copy ") + Browse.base(src) })
+      var dst = Browse.join(currentPath, Browse.base(src))
+      for (var j = 0; j < entries.length; j++) {
+        if (entries[j].name === Browse.base(src)) { status = "already exists: " + Browse.base(src); return }
+      }
+      items.push({ cmd: pasteCut ? ["mv", "--", src, dst] : ["cp", "-a", "--", src, dst],
+        label: (pasteCut ? "Move " : "Copy ") + Browse.base(src) })
       if (pasteCut) moved.push([src, dst])
       else made.push(dst)
-      if (pasteCut) {
-        // Move is copy first, then remove the source only after the copy exits 0.
-        items.push({ cmd: ["rm", "-rf", "--", src], label: "Remove " + Browse.base(src) })
-      }
     }
-    pendingTargets = []
     if (pasteCut) journalPush({ kind: "move", pairs: moved, label: "cut " + moved.length + (moved.length === 1 ? " item" : " items") })
-    else if (!overwrite) journalPush({ kind: "remove", paths: made, label: "paste " + made.length + (made.length === 1 ? " item" : " items") })
+    else journalPush({ kind: "remove", paths: made, label: "paste " + made.length + (made.length === 1 ? " item" : " items") })
     runQueue(items, pasteCut ? "Moved" : "Copied")
     if (pasteCut) { pasteItems = []; pasteCut = false }
-    endInput()
   }
 
   function trashSelected() {
@@ -777,25 +934,12 @@ Item {
   }
 
   // ---- undo --------------------------------------------------------------
-  // The panel keeps a small journal of the last file actions while it is
-  // loaded. One Ctrl+Z steps back through it, newest first.
-
-  property var journal: []
-  property int journalMax: 20
-  property string doneText: ""
-  property var undoQueue: []
-  property var undoEntry: null
 
   function journalPush(entry) {
     var next = journal.slice()
     next.push(entry)
     if (next.length > journalMax) next = next.slice(next.length - journalMax)
     journal = next
-  }
-
-  function journalHint() {
-    if (journal.length === 0) return ""
-    return "^z undo " + journal[journal.length - 1].label
   }
 
   function undoLast() {
@@ -886,14 +1030,153 @@ Item {
     stepQueue()
   }
 
-  // ---- open --------------------------------------------------------------
+  // ---- tags --------------------------------------------------------------
+
+  function tagColor(path) {
+    var name = tags[path]
+    if (!name) return ""
+    for (var i = 0; i < tagDefs.length; i++) if (tagDefs[i].name === name) return tagDefs[i].color
+    return ""
+  }
+
+  function setTagOnSelection(name) {
+    var paths = actionPaths()
+    if (paths.length === 0) return
+    var next = {}
+    for (var k in tags) next[k] = tags[k]
+    for (var i = 0; i < paths.length; i++) {
+      if (next[paths[i]] === name) delete next[paths[i]]
+      else next[paths[i]] = name
+    }
+    tags = next
+    saveTags()
+    rebuild()
+    status = "Tag " + name + " on " + paths.length + (paths.length === 1 ? " item" : " items")
+  }
+
+  function applyTags(text) {
+    if (!text || text.trim() === "") return
+    try {
+      var data = JSON.parse(text)
+      if (data && typeof data === "object") { tags = data; rebuild() }
+    } catch (e) {}
+  }
+
+  function saveTags() {
+    if (!tagsFile) return
+    var dir = tagsFile.substring(0, tagsFile.lastIndexOf("/"))
+    tagsWrite.command = ["sh", "-c", "mkdir -p \"$1\" && printf '%s' \"$2\" > \"$1/tags.json\"", "sh", dir, JSON.stringify(tags)]
+    tagsWrite.running = true
+  }
+
+  // ---- search ------------------------------------------------------------
+
+  function openSearch(mode) {
+    if (!currentPath) return
+    searchMode = mode
+    searchQuery = ""
+    searchRows = []
+    searchCursor = 0
+    searchFor = ""
+    searchOpen = true
+    searchInput.text = ""
+    searchInput.forceActiveFocus()
+  }
+
+  function closeSearch() {
+    searchOpen = false
+    searchQuery = ""
+    searchRows = []
+    searchCursor = 0
+    status = ""
+    card.forceActiveFocus()
+  }
+
+  function runSearch() {
+    var q = searchQuery.trim()
+    if (q === "") { searchRows = []; searchCursor = 0; return }
+    if (searchMode === "name" && q.indexOf("tag:") === 0) {
+      var want = q.substring(4).trim().toLowerCase()
+      var found = []
+      for (var i = 0; i < listRows.length; i++) {
+        if (String(tags[rowPath(listRows[i])] || "").toLowerCase() === want) {
+          found.push({ name: listRows[i].name, fullPath: rowPath(listRows[i]), relPath: Browse.base(currentPath),
+            isDir: listRows[i].isDir, size: listRows[i].size, mtime: listRows[i].mtime })
+        }
+      }
+      searchRows = found
+      searchCursor = 0
+      return
+    }
+    searchFor = searchMode
+    if (searchMode === "content") {
+      searchProc.command = ["rg", "-l", "--no-messages", "-F", "--", q, currentPath]
+    } else {
+      searchProc.command = ["sh", "-c",
+        "find \"$1\" \\( -name .git -o -name node_modules \\) -prune -o -iname \"*$2*\" -printf '%y\\t%s\\t%T@\\t%p\\n' 2>/dev/null | head -400",
+        "sh", currentPath, q]
+    }
+    searchProc.running = true
+  }
+
+  function applySearch(text) {
+    var q = searchQuery.trim().toLowerCase()
+    var rows = []
+    if (searchFor === "content") {
+      var cl = text.split("\n")
+      for (var c = 0; c < cl.length && rows.length < 200; c++) {
+        if (!cl[c]) continue
+        var full = cl[c]
+        var rel = full.indexOf(currentPath + "/") === 0 ? full.substring(currentPath.length + 1) : full
+        rows.push({ name: Browse.base(full), fullPath: full, relPath: rel, isDir: false, size: 0, mtime: 0 })
+      }
+    } else {
+      var lines = text.split("\n")
+      for (var i = 0; i < lines.length; i++) {
+        if (!lines[i]) continue
+        var parts = lines[i].split("\t")
+        if (parts.length < 4) continue
+        var path = parts.slice(3).join("\t")
+        var relPath = path.indexOf(currentPath + "/") === 0 ? path.substring(currentPath.length + 1) : path
+        var base = Browse.base(path).toLowerCase()
+        var score = base.indexOf(q) === 0 ? 0 : (base.indexOf(q) !== -1 ? 1 : 2)
+        rows.push({ name: Browse.base(path), fullPath: path, relPath: relPath,
+          isDir: parts[0] === "d", size: parseInt(parts[1], 10) || 0, mtime: parseFloat(parts[2]) || 0, score: score })
+      }
+      rows.sort(function(a, b) {
+        if (a.score !== b.score) return a.score - b.score
+        return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1
+      })
+    }
+    searchRows = rows.slice(0, 200)
+    searchCursor = 0
+    if (rows.length === 0) status = "No matches for “" + searchQuery.trim() + "”"
+    else status = rows.length + (rows.length === 1 ? " match" : " matches")
+  }
+
+  function moveSearch(delta) {
+    if (searchRows.length === 0) return
+    searchCursor = Math.max(0, Math.min(searchRows.length - 1, searchCursor + delta))
+    searchList.positionViewAtIndex(searchCursor, ListView.Contain)
+  }
+
+  function activateSearch() {
+    var row = searchRows[searchCursor]
+    if (!row) return
+    var path = row.fullPath
+    var isDir = row.isDir
+    closeSearch()
+    if (isDir) go(path)
+    else openFile(path)
+  }
+
+  // ---- open / context menu / external programs ---------------------------
 
   function openFile(path) {
     launcher.command = ["xdg-open", path]
     launcher.startDetached()
   }
 
-  // The path of what is selected, or of the pinned place under the cursor.
   function copyPath() {
     var path = focusArea === "places"
       ? (places[placeCursor] ? places[placeCursor].path : "")
@@ -904,8 +1187,6 @@ Item {
     status = "Copied path: " + path
   }
 
-  // Omarchy's launcher takes the folder as an argument, so the terminal opens
-  // here and not in the home folder.
   function openTerminal() {
     var dir = currentPath
     if (!dir) return
@@ -914,9 +1195,48 @@ Item {
     status = "Terminal opened in " + dir
   }
 
+  function openMenu() {
+    var row = current
+    menuItems = [
+      { label: row ? (row.isDir ? "Open folder" : "Open") : "Open", key: "l", action: "activate" },
+      { label: "Quick Look", key: "space", action: "quicklook" },
+      { label: "New folder", key: "^⇧n", action: "mkdir" },
+      { label: "Rename", key: "r", action: "rename" },
+      { label: "Copy", key: "y", action: "copy" },
+      { label: "Cut", key: "x", action: "cut" },
+      { label: "Paste", key: "p", action: "paste" },
+      { label: "Copy path", key: "^⇧c", action: "copypath" },
+      { label: "Tag…", key: "T 1–7", action: "tag" },
+      { label: "Trash", key: "dd", action: "trash" },
+      { label: "Terminal tab here", key: "^t", action: "terminal" },
+      { label: "Terminal window here", key: "^⇧t", action: "external" }
+    ]
+    menuCursor = 0
+    menuOpen = true
+    card.forceActiveFocus()
+  }
+
+  function runMenu(index) {
+    var item = menuItems[index]
+    menuOpen = false
+    if (!item) return
+    var action = item.action
+    if (action === "activate") activate()
+    else if (action === "quicklook") quickLook = true
+    else if (action === "mkdir") startInput("mkdir", "")
+    else if (action === "rename") startInput("rename", current ? current.name : "")
+    else if (action === "copy") copyToClipboard(false)
+    else if (action === "cut") copyToClipboard(true)
+    else if (action === "paste") paste()
+    else if (action === "copypath") copyPath()
+    else if (action === "tag") { pendingTag = "menu"; status = "Tag: 1 red · 2 orange · 3 yellow · 4 green · 5 blue · 6 purple · 7 gray" }
+    else if (action === "trash") trashSelected()
+    else if (action === "terminal") openTerminalTab()
+    else if (action === "external") openTerminal()
+    if (pendingTag === "") card.forceActiveFocus()
+  }
+
   // ---- terminal sessions -------------------------------------------------
-  // One shell per terminal tab. Opening the terminal in a folder adds a tab
-  // with its own session, so each tab keeps its own folder and its own history.
 
   function quotePath(p) {
     return "'" + String(p).replace(/'/g, "'\\''") + "'"
@@ -972,12 +1292,6 @@ Item {
     var session = activeSession()
     if (!session) return
     if (!line) { termWrite("\n"); return }
-    var agent = agentNameInLine(line)
-    if (agent) {
-      launchAgent(agent, session.dir, true)
-      status = agent + " opened in a terminal window"
-      return
-    }
     updateSessionById(session.id, { history: [line].concat(session.history || []).slice(0, 50), historyIndex: -1 })
     termWrite(line + "\n")
   }
@@ -1013,7 +1327,6 @@ Item {
     shellProcs[id] = null
   }
 
-  // A terminal tab gets the real terminal, or the text view when it cannot start.
   function startShell(id) {
     var i = sessionIndexById(id)
     if (i < 0) return
@@ -1033,14 +1346,12 @@ Item {
     proc.running = true
   }
 
-  // Point the visible terminal at the tab that is on screen.
   function showTermSession() {
     var session = activeSession()
     if (!session || !session.kwi) return false
     return kwiLoader.item.show(session.kwi)
   }
 
-  // Keys go to the real terminal when it is up, else to the command line.
   function focusTermInput() {
     if (!showTermSession()) prompt.forceActiveFocus()
   }
@@ -1049,7 +1360,6 @@ Item {
     clearPicks()
     var dir = currentPath || home
     if (!dir) return
-    // One tab per folder: a second press selects the tab that is already there.
     for (var i = 0; i < termSessions.length; i++) {
       if (termSessions[i].dir === dir) {
         termIndex = i
@@ -1065,6 +1375,7 @@ Item {
     termSessions = next
     termIndex = next.length - 1
     startShell(id)
+    Qt.callLater(root.revealTab)
     focusTermInput()
   }
 
@@ -1089,289 +1400,98 @@ Item {
     else if (index < termIndex) termIndex = termIndex - 1
     else if (index === termIndex) termIndex = Math.min(index, next.length - 1)
     if (termIndex < 0) {
-      inputText = ""
       prompt.text = ""
       card.forceActiveFocus()
     }
   }
 
-  // ---- free space --------------------------------------------------------
-
-  function loadFreeSpace() {
-    if (recentMode || !currentPath) { freeSpace = ""; return }
-    spaceProc.command = ["df", "-h", "--output=avail", currentPath]
-    spaceProc.running = true
-  }
-
-  function applyFreeSpace(text) {
-    // A df that started before Recent was opened can land after it.
-    if (recentMode) { freeSpace = ""; return }
-    var lines = text.split("\n")
-    freeSpace = lines.length > 1 && lines[1].trim() !== "" ? lines[1].trim() : ""
-  }
-
-  // ---- deep name search --------------------------------------------------
-
-  function startDeepSearch(value) {
-    if (!value) { endInput(); return }
-    deepQuery = value
-    busy = true
-    deepProc.command = ["find", "-L", currentPath, "-maxdepth", "4", "-mindepth", "1",
-      "-iname", "*" + value + "*", "-printf", "%T@\t%s\t%y\t%p\n"]
-    deepProc.running = true
-    status = "Finding names with " + value + "…"
-    endInput()
-  }
-
-  function applyDeepSearch(text) {
-    var rows = []
-    var lines = text.split("\n")
-    for (var i = 0; i < lines.length; i++) {
-      if (!lines[i]) continue
-      var parts = lines[i].split("\t")
-      if (parts.length < 4) continue
-      var full = parts.slice(3).join("\t")
-      var shown = full.indexOf(currentPath + "/") === 0 ? full.substring(currentPath.length + 1) : full
-      rows.push({
-        name: shown,
-        fullPath: full,
-        size: parseInt(parts[1], 10) || 0,
-        mtime: parseFloat(parts[0]) || 0,
-        isDir: parts[2] === "d",
-        hidden: false
-      })
-    }
-    setEntries(rows)
-    listRows = rows
-    busy = false
-    cursor = 0
-    list.positionViewAtIndex(0, ListView.Contain)
-    showPreview()
-    status = rows.length + (rows.length === 1 ? " name match for “" : " name matches for “") + deepQuery + "”"
-  }
-
-  function openWithMime() {
-    var path = selectedPath()
-    if (!path) return
-    openWithPath = path
-    mimeFindProc.command = ["file", "--mime-type", "-b", "--", path]
-    mimeFindProc.running = true
-  }
-
-  property string openWithPath: ""
-
-  function applyOpenWith(text) {
-    openWith = []
-    var lines = text.split("\n")
-    for (var i = 0; i < lines.length; i++) {
-      if (!lines[i]) continue
-      var parts = lines[i].split("\t")
-      if (parts.length < 2) continue
-      openWith.push({ name: parts[0], file: parts[1] })
-    }
-    openWithCursor = 0
-    if (openWith.length === 0) { status = "No app declares this type"; return }
-    inputMode = "openwith"
-    root.forceActiveFocus()
-  }
-
-  function launchOpenWith() {
-    if (openWithCursor < 0 || openWithCursor >= openWith.length) return
-    var app = openWith[openWithCursor]
-    launcher.command = ["gio", "launch", app.file, openWithPath]
-    launcher.startDetached()
-    status = "Opened with " + app.name
-    openWith = []
-    endInput()
-  }
-
-  // ---- agents ------------------------------------------------------------
-  // Agent CLIs are full-screen programs, so they start in a real terminal
-  // window in this folder, not in the line-based tab inside the panel.
-
-  function openAgents() {
-    if (!currentPath) return
-    agentsProc.command = ["bash", "-lc", "export PATH=\"$HOME/.local/bin:$HOME/.opencode/bin:$HOME/.local/share/omarchy/agent-accounts/bin:$PATH\"; for a in claude codex freebuff opencode aider gemini cursor-agent; do p=$(command -v \"$a\") && printf '%s\t%s\n' \"$a\" \"$p\"; done"]
-    agentsProc.running = true
-    startInput("agents", agentDefault)
-  }
-
-  function applyAgents(text) {
-    agents = []
-    var lines = text.split("\n")
-    for (var i = 0; i < lines.length; i++) {
-      if (lines[i] === "") continue
-      var parts = lines[i].split("\t")
-      if (parts.length < 2) continue
-      agents.push({ name: parts[0], path: parts[1] })
-    }
-    if (agents.length === 0) { status = "No agent command on PATH"; return }
-    if (inputMode === "agents" && prompt.text === agentDefault) {
-      agentDefault = agents[0].name
-      prompt.text = agentDefault
-      prompt.cursorPosition = prompt.text.length
-    }
-  }
-
-  // The panel's own terminal is line based, so an agent typed there is handed
-  // to a real terminal window instead of failing to draw.
-  function agentNameInLine(line) {
-    var first = (line || "").trim().split(/\s+/)[0]
-    var known = ["claude", "codex", "freebuff", "opencode", "aider", "gemini", "cursor-agent"]
-    return known.indexOf(first) >= 0 ? first : ""
-  }
-
-  function agentArgv(name, dir) {
-    var cmd = (name || "").trim()
-    if (cmd === "") cmd = agentDefault
-    if (cmd === "") return []
-    for (var i = 0; i < agents.length; i++) {
-      if (agents[i].name === cmd) { cmd = agents[i].path; break }
-    }
-    return ["omarchy-launch-terminal", "--dir=" + (dir || currentPath), cmd]
-  }
-
-  function launchAgent(name, dir, keepInput) {
-    var argv = agentArgv(name, dir)
-    if (argv.length === 0) { status = "Name an agent, for example codex"; return }
-    launcher.command = argv
-    launcher.startDetached()
-    status = Browse.base(argv[argv.length - 1]) + " started in " + (dir || currentPath)
-    if (!keepInput) endInput()
-  }
-
-  // ---- content search ----------------------------------------------------
-
-  function startContentSearch(value) {
-    if (!value) { endInput(); return }
-    contentQuery = value
-    contentProc.command = ["rg", "-l", "--no-messages", "-F", "--", value, currentPath]
-    contentProc.running = true
-    status = "Searching " + value + "…"
-    endInput()
-  }
-
-  property string contentQuery: ""
-  property string deepQuery: ""
-  property string freeSpace: ""
-
-  // The terminal is a tab inside the panel: one shell session in a pty.
   property int termIndex: -1
   property int termSessionSeq: 0
   property var termSessions: []
   property var shellProcs: ({})
   readonly property bool terminalMode: termIndex >= 0
   property string shellBinary: Quickshell.env("SHELL") || "/bin/bash"
-  // The real terminal (KDE Kwi). `kwiReady` means its file loaded, so the tab
-  // draws it. If the module is missing the loader fails and the tab keeps the
-  // plain text view, with the same shell behind it.
   readonly property bool kwiReady: kwiLoader.status === Loader.Ready && kwiLoader.item !== null
 
-  onTermIndexChanged: root.showTermSession()
-
-  function applyContentSearch(text) {
-    var found = []
-    var lines = text.split("\n")
-    for (var i = 0; i < lines.length && found.length < 200; i++) {
-      if (!lines[i]) continue
-      var path = lines[i]
-      if (path.indexOf(currentPath) === 0) path = path.substring(currentPath.length + 1)
-      found.push({ name: path, size: 0, mtime: 0, isDir: false, hidden: false })
-    }
-    setEntries(found)
-    status = found.length + " content matches for “" + contentQuery + "”"
-    listRows = Browse.sorted(found, sort)
-    cursor = 0
-    list.positionViewAtIndex(0, ListView.Contain)
+  onTermIndexChanged: {
+    if (terminalMode) Qt.callLater(root.showTermSession)
   }
 
-  // ---- mounts ------------------------------------------------------------
+  // ---- free space, mounts, places ----------------------------------------
+
+  function loadFreeSpace() {
+    if (!currentPath) { freeSpace = ""; return }
+    spaceProc.command = ["df", "-h", "--output=avail", currentPath]
+    spaceProc.running = true
+  }
+
+  function applyFreeSpace(text) {
+    var lines = text.split("\n")
+    freeSpace = lines.length > 1 && lines[1].trim() !== "" ? lines[1].trim() : ""
+  }
 
   function applyMounts(text) {
     var list = []
     var seen = {}
-    for (var b = 0; b < basePlaces.length; b++) seen[basePlaces[b].path] = true
     var lines = text.split("\n")
     for (var i = 0; i < lines.length; i++) {
       var parts = lines[i].split(" ")
       if (parts.length < 3) continue
       var mount = parts[1].replace(/\\040/g, " ")
-      var fs = parts[2]
-      if (mount === "/" || mount === "/boot" || mount === "/home" || mount === "/var" || mount === "/tmp") continue
       if (mount.indexOf("/run/media/") !== 0 && mount.indexOf("/media/") !== 0) continue
       if (seen[mount]) continue
       seen[mount] = true
-      list.push({ name: "Drive: " + Browse.base(mount), path: mount, removable: fs !== "ext4" && fs !== "btrfs" && fs !== "xfs" })
+      list.push({ name: Browse.base(mount), path: mount, icon: "\uf0a0", kind: "device", removable: true })
     }
     mountPlaces = list
     refreshPlaces()
   }
 
   property var basePlaces: []
-
-  // ---- pins --------------------------------------------------------------
-
-  // Pinned files and folders lead the Places list. They live in a JSON file
-  // of their own, so they survive a shell restart and a plugin update.
-  property var pins: []
   property var mountPlaces: []
-  // A small scratchpad: text kept on disk so it survives a restart.
-  property bool notesOpen: false
-  property string notesText: ""
-  property string notesFile: ""
-  property string notesNote: ""
 
-  function loadNotes() {
-    notesLoad.command = ["cat", notesFile]
-    notesLoad.running = true
+  function refreshPlaces() {
+    places = basePlaces.concat(mountPlaces)
+    if (placeCursor >= places.length) placeCursor = Math.max(0, places.length - 1)
   }
 
-  function applyNotes(text) {
-    notesText = text
-    notesEdit.text = text
+  function applyBasePlaces(text) {
+    var fixed = []
+    var lines = text.split("\n")
+    for (var i = 0; i < lines.length; i++) {
+      if (!lines[i]) continue
+      var parts = lines[i].split("\t")
+      if (parts.length < 2) continue
+      fixed.push({ name: parts[0], path: parts[1], icon: iconForPlace(parts[0]),
+        kind: parts[0] === "Trash" ? "trash" : "place", isDir: true })
+    }
+    basePlaces = fixed
+    refreshPlaces()
   }
 
-  function saveNotes() {
-    if (!notesFile) return
-    var dir = notesFile.substring(0, notesFile.lastIndexOf("/"))
-    notesSave.command = ["sh", "-c", "mkdir -p \"$1\" && printf '%s' \"$2\" > \"$3\"", "sh", dir, notesText, notesFile]
-    notesSave.running = true
+  function openPlace(entry) {
+    if (!entry) return
+    if (entry.isDir === false) openFile(entry.path)
+    else go(entry.path)
   }
 
-  function openNotes() {
-    notesOpen = true
-    notesEdit.text = notesText
-    notesEdit.forceActiveFocus()
+  function placeIndexIn(list, modelIndex) {
+    return list === "places" ? modelIndex : basePlaces.length + modelIndex
   }
 
-  function closeNotes() {
-    notesOpen = false
-    notesSaveTimer.stop()
-    saveNotes()
-    card.forceActiveFocus()
+  function placeSelected(index, which) {
+    return focusArea === "places" && placeCursor === placeIndexIn(which, index)
   }
 
-  function copyNotes() {
-    if (notesText === "") { notesNote = "nothing to copy"; return }
-    copyProc.command = ["wl-copy", "--", notesText]
-    copyProc.running = true
-    notesNote = "copied to clipboard"
-    notesNoteTimer.restart()
+  function placeDropped(index, which) {
+    return dropPlace === placeIndexIn(which, index)
   }
 
-  property string pinsFile: ""
+  // ---- session -----------------------------------------------------------
 
-  // The last folder and tabs, so a shell restart does not send the user back
-  // to the home folder.
   property string sessionFile: ""
-  property string previewQueued: ""
-  property var sortedCache: []
-  property int entriesSeq: 0
-  property int sortedSeq: -1
-  property string sortedMode: ""
-  property string lastListing: ""
-  property int displayCap: 2000
-  property int cappedFrom: 0
+  property string pendingPath: ""
+  property string pendingMode: ""
 
   function saveSession() {
     if (!sessionFile || tabs.length === 0) return
@@ -1389,12 +1509,10 @@ Item {
     for (var i = 0; i < tabs.length; i++) paths.push(tabs[i].path)
     var dir = sessionFile.substring(0, sessionFile.lastIndexOf("/"))
     sessionWrite.command = ["sh", "-c", "mkdir -p \"$1\" && printf '%s' \"$2\" > \"$1/session.json\"", "sh", dir,
-      JSON.stringify({ tabs: paths, index: tabIndex })]
+      JSON.stringify({ tabs: paths, index: tabIndex, view: view })]
     sessionWrite.running = true
   }
 
-  // A missing, empty or broken file opens home. A folder that was deleted in
-  // the meantime falls back to home too, instead of an empty listing.
   function applySession(text) {
     var restored = false
     try {
@@ -1408,6 +1526,7 @@ Item {
         if (list.length > 0) {
           tabs = list
           tabIndex = Math.min(Math.max(0, parseInt(saved.index, 10) || 0), list.length - 1)
+          if (saved.view === "list" || saved.view === "columns" || saved.view === "grid" || saved.view === "dual") view = saved.view
           restored = true
         }
       }
@@ -1415,7 +1534,6 @@ Item {
     if (!restored || pendingPath !== "") {
       openAt(pendingPath || home)
       pendingPath = ""
-      if (pendingMode === "recent") enterRecent()
       if (pendingMode === "terminal") openTerminalTab()
       pendingMode = ""
       return
@@ -1431,244 +1549,180 @@ Item {
     }
     openAt(pendingPath || (tabs.length > 0 ? currentPath : home))
     pendingPath = ""
-    if (pendingMode === "recent") enterRecent()
     if (pendingMode === "terminal") openTerminalTab()
     pendingMode = ""
-  }
-
-  function pinPlaces() {
-    var out = []
-    for (var i = 0; i < pins.length; i++) {
-      out.push({
-        name: Browse.base(pins[i].path),
-        path: pins[i].path,
-        removable: false,
-        pinned: true,
-        isDir: pins[i].dir !== false
-      })
-    }
-    return out
-  }
-
-  function refreshPlaces() {
-    places = pinPlaces()
-      .concat([{ name: "Recent", path: "", recent: true, isDir: false }])
-      .concat(basePlaces)
-      .concat(mountPlaces)
-    if (placeCursor >= places.length) placeCursor = Math.max(0, places.length - 1)
-  }
-
-  function applyPins(text) {
-    if (!text || text.trim() === "") return
-    try {
-      var list = JSON.parse(text)
-      if (!Array.isArray(list)) return
-      var out = []
-      for (var i = 0; i < list.length; i++) {
-        var item = list[i]
-        if (!item) continue
-        if (typeof item === "string") out.push({ path: item, dir: true })
-        else if (item.path) out.push({ path: String(item.path), dir: item.dir !== false })
-      }
-      pins = out
-      refreshPlaces()
-    } catch (e) {}
-  }
-
-  function savePins() {
-    if (!pinsFile) return
-    var dir = pinsFile.substring(0, pinsFile.lastIndexOf("/"))
-    pinsWrite.command = ["sh", "-c", "mkdir -p \"$1\" && printf '%s' \"$2\" > \"$1/pins.json\"", "sh", dir, JSON.stringify(pins)]
-    pinsWrite.running = true
-  }
-
-  function setPinned(path, dir) {
-    if (!path) return
-    var idx = -1
-    for (var i = 0; i < pins.length; i++) if (pins[i].path === path) idx = i
-    var next = pins.slice()
-    if (idx >= 0) {
-      next.splice(idx, 1)
-      status = "Unpinned " + Browse.base(path)
-    } else {
-      next.push({ path: path, dir: dir !== false })
-      status = "Pinned " + Browse.base(path)
-    }
-    pins = next
-    savePins()
-    refreshPlaces()
-  }
-
-  // Ctrl+P pins the selected row, or unpins the pinned entry under the Places
-  // cursor. Ctrl+Shift+P pins the folder that is open.
-  function togglePin() {
-    if (focusArea === "places") {
-      var entry = places[placeCursor]
-      if (entry && entry.pinned) { setPinned(entry.path, entry.isDir); return }
-    }
-    var row = current
-    if (!row) return
-    setPinned(Browse.join(currentPath, row.name), row.isDir)
-  }
-
-  // A pinned entry may be a file: open it, do not try to walk into it.
-  function openPlace(entry) {
-    if (!entry) return
-    if (entry.recent) { enterRecent(); return }
-    if (entry.isDir === false) openFile(entry.path)
-    else go(entry.path)
-  }
-
-  // ---- recent ------------------------------------------------------------
-
-  function enterRecent() {
-    clearPicks()
-    recentMode = true
-    freeSpace = ""
-    query = ""
-    cursor = 0
-    refresh()
-  }
-
-  function loadRecent() {
-    if (!home) return
-    busy = true
-    status = ""
-    recentProc.command = ["python3", pluginDir + "/model/recent.py", home]
-    recentProc.running = true
-  }
-
-  function applyRecent(text) {
-    var rows = []
-    var lines = text.split("\n")
-    for (var i = 0; i < lines.length; i++) {
-      if (!lines[i]) continue
-      var parts = lines[i].split("\t")
-      if (parts.length < 4) continue
-      var full = parts.slice(3).join("\t")
-      var shown = full
-      if (home && full.indexOf(home + "/") === 0) shown = full.substring(home.length + 1)
-      rows.push({
-        name: shown,
-        fullPath: full,
-        size: parseInt(parts[1], 10) || 0,
-        mtime: parseFloat(parts[0]) || 0,
-        isDir: parts[2] === "d",
-        hidden: false
-      })
-    }
-    recentRows = rows
-    entriesSeq = entriesSeq + 1
-    listRows = rows
-    busy = false
-    cursor = 0
-    list.positionViewAtIndex(0, ListView.Contain)
-    showPreview()
-    status = rows.length + (rows.length === 1 ? " recent item" : " recent items")
   }
 
   // ---- keys --------------------------------------------------------------
 
   function handleKey(event) {
-    if (notesOpen) {
-      if (event.key === Qt.Key_Escape) { closeNotes(); event.accepted = true; return }
-      if ((event.modifiers & Qt.ControlModifier) !== 0 && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
-        copyNotes()
-        event.accepted = true
-        return
-      }
-      return
-    }
     var key = event.key
     var ctrl = (event.modifiers & Qt.ControlModifier) !== 0
     var shift = (event.modifiers & Qt.ShiftModifier) !== 0
     var alt = (event.modifiers & Qt.AltModifier) !== 0
 
-    if (inputMode === "openwith") {
-      if (key === Qt.Key_J || key === Qt.Key_Down) { openWithCursor = Math.min(openWith.length - 1, openWithCursor + 1); event.accepted = true; return }
-      if (key === Qt.Key_K || key === Qt.Key_Up) { openWithCursor = Math.max(0, openWithCursor - 1); event.accepted = true; return }
-      if (key === Qt.Key_Return || key === Qt.Key_Enter) { launchOpenWith(); event.accepted = true; return }
-      if (key === Qt.Key_Escape || key === Qt.Key_Q) { openWith = []; endInput(); event.accepted = true; return }
+    if (keySheet) {
+      if (key === Qt.Key_Escape || key === Qt.Key_Question || key === Qt.Key_Q) keySheet = false
+      event.accepted = true
+      return
+    }
+    if (quickLook) {
+      if (key === Qt.Key_Escape || key === Qt.Key_Space || key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Q) quickLook = false
+      event.accepted = true
+      return
+    }
+    if (menuOpen) {
+      if (key === Qt.Key_J || key === Qt.Key_Down) menuCursor = Math.min(menuItems.length - 1, menuCursor + 1)
+      else if (key === Qt.Key_K || key === Qt.Key_Up) menuCursor = Math.max(0, menuCursor - 1)
+      else if (key === Qt.Key_Return || key === Qt.Key_Enter) runMenu(menuCursor)
+      else if (key === Qt.Key_Escape || key === Qt.Key_M || key === Qt.Key_Q) { menuOpen = false; card.forceActiveFocus() }
+      event.accepted = true
+      return
+    }
+    if (searchOpen) {
+      if (key === Qt.Key_Escape) closeSearch()
       return
     }
 
     if (ctrl && alt && key === Qt.Key_T) { openTerminalTab(); event.accepted = true; return }
-    if (ctrl && alt && key === Qt.Key_A) { openAgents(); event.accepted = true; return }
-    // With the real terminal up the shell gets its own keys, so Esc still
-    // reaches vim. Its shortcuts are on the card below.
-    if (terminalMode && !kwiReady) {
+    if (terminalMode) {
+      if (kwiReady) return
       if (key === Qt.Key_Escape) { closeTerminalTab(); event.accepted = true; return }
       if (ctrl && key === Qt.Key_C) { termInterrupt(); event.accepted = true; return }
       if (ctrl && key === Qt.Key_Q) { close(); event.accepted = true; return }
-      if (key === Qt.Key_Return || key === Qt.Key_Enter) {
-        // A Return that reaches the card belongs to the command line, never to
-        // the hidden file row. Opening the row would leave the tab.
-        prompt.forceActiveFocus()
-        event.accepted = true
-        return
-      }
+      return
     }
-    if (!terminalMode && ctrl && alt && key === Qt.Key_N) { openNotes(); event.accepted = true; return }
-    if (!terminalMode && ctrl && key === Qt.Key_Z) { undoLast(); event.accepted = true; return }
-    if (!terminalMode && ctrl && key === Qt.Key_L) { startPathEdit(); event.accepted = true; return }
-    if (!terminalMode && alt && key === Qt.Key_Left) { back(); event.accepted = true; return }
-    if (!terminalMode && alt && key === Qt.Key_Right) { forward(); event.accepted = true; return }
-    if (!terminalMode && key === Qt.Key_Space) { togglePick(); event.accepted = true; return }
-    if (!terminalMode && shift && (key === Qt.Key_Down || key === Qt.Key_J)) {
-      if (listRows.length > 0) extendPick(Math.min(listRows.length - 1, cursor + 1))
+    if (inputMode !== "none") return
+
+    if (pendingTag !== "") {
+      var wasMenu = pendingTag === "menu"
+      pendingTag = ""
+      var d = key - Qt.Key_1
+      if (d >= 0 && d < tagDefs.length) setTagOnSelection(tagDefs[d].name)
+      else status = ""
       event.accepted = true
       return
     }
-    if (!terminalMode && shift && (key === Qt.Key_Up || key === Qt.Key_K)) {
-      if (listRows.length > 0) extendPick(Math.max(0, cursor - 1))
+    if (pendingTrash) {
+      pendingTrash = false
+      if (key === Qt.Key_D) trashSelected()
+      else status = ""
       event.accepted = true
       return
     }
-    if (!terminalMode && key === Qt.Key_Escape && pickedCount > 0) { clearPicks(); status = ""; event.accepted = true; return }
-    if (ctrl && shift && key === Qt.Key_F) { startInput("deep", ""); event.accepted = true; return }
-    if (ctrl && shift && key === Qt.Key_T) { openTerminal(); event.accepted = true; return }
+
+    if (ctrl && key === Qt.Key_1) { setView("list"); event.accepted = true; return }
+    if (ctrl && key === Qt.Key_2) { setView("columns"); event.accepted = true; return }
+    if (ctrl && key === Qt.Key_3) { setView("grid"); event.accepted = true; return }
+    if (ctrl && key === Qt.Key_4) { setView("dual"); event.accepted = true; return }
+    if (ctrl && shift && key === Qt.Key_N) { startInput("mkdir", ""); event.accepted = true; return }
     if (ctrl && shift && key === Qt.Key_C) { copyPath(); event.accepted = true; return }
-    if (ctrl && shift && key === Qt.Key_P) { setPinned(currentPath, true); event.accepted = true; return }
-    if (ctrl && key === Qt.Key_P) { togglePin(); event.accepted = true; return }
-    if (shift && ctrl && key === Qt.Key_N) { startInput("mkdir", ""); event.accepted = true; return }
-    if (ctrl && key === Qt.Key_T) { openTab(selectedPath() || currentPath); event.accepted = true; return }
+    if (ctrl && shift && key === Qt.Key_T) { openTerminal(); event.accepted = true; return }
+    if (ctrl && key === Qt.Key_T) { openTerminalTab(); event.accepted = true; return }
     if (ctrl && key === Qt.Key_W) { closeTab(); event.accepted = true; return }
     if (ctrl && key === Qt.Key_Tab) { selectTab((tabIndex + 1) % Math.max(1, tabs.length)); event.accepted = true; return }
-    if (ctrl && key === Qt.Key_F) { startInput("content", ""); event.accepted = true; return }
+    if (ctrl && key === Qt.Key_B) { sidebarOn = !sidebarOn; event.accepted = true; return }
+    if (ctrl && key === Qt.Key_L) { startPathEdit(); event.accepted = true; return }
+    if (ctrl && key === Qt.Key_F) { openSearch("name"); event.accepted = true; return }
+    if (ctrl && key === Qt.Key_G) { openSearch("content"); event.accepted = true; return }
+    if (ctrl && key === Qt.Key_Z) { undoLast(); event.accepted = true; return }
     if (ctrl && key === Qt.Key_C) { copyToClipboard(false); event.accepted = true; return }
     if (ctrl && key === Qt.Key_X) { copyToClipboard(true); event.accepted = true; return }
     if (ctrl && key === Qt.Key_V) { paste(); event.accepted = true; return }
-    if (ctrl && key === Qt.Key_O) { openWithMime(); event.accepted = true; return }
+    if (alt && key === Qt.Key_Left) { back(); event.accepted = true; return }
+    if (alt && key === Qt.Key_Right) { forward(); event.accepted = true; return }
+
     if (key === Qt.Key_F2) { startInput("rename", current ? current.name : ""); event.accepted = true; return }
     if (key === Qt.Key_Delete) { trashSelected(); event.accepted = true; return }
-    if (key === Qt.Key_Tab) { focusArea = focusArea === "list" ? "places" : "list"; event.accepted = true; return }
-    if (key === Qt.Key_P) { previewOn = !previewOn; showPreview(); event.accepted = true; return }
     if (key === Qt.Key_Period) { showHidden = !showHidden; rebuild(); event.accepted = true; return }
-    if (key === Qt.Key_S) { sort = Browse.nextSort(sort); rebuild(); event.accepted = true; return }
+    if (key === Qt.Key_Question || (shift && key === Qt.Key_Slash)) { keySheet = true; event.accepted = true; return }
+    if (key === Qt.Key_Slash) { startInput("filter", query); event.accepted = true; return }
+    if (key === Qt.Key_Colon || (shift && key === Qt.Key_Semicolon)) { startPathEdit(); event.accepted = true; return }
+    if (key === Qt.Key_M && !shift) { openMenu(); event.accepted = true; return }
+    if (key === Qt.Key_T) {
+      if (shift) {
+        pendingTag = "key"
+        status = "Tag: 1 red · 2 orange · 3 yellow · 4 green · 5 blue · 6 purple · 7 gray"
+      } else openTab(currentPath || home)
+      event.accepted = true
+      return
+    }
+    if (key === Qt.Key_W) { closeTab(); event.accepted = true; return }
+    if (key === Qt.Key_F) { openSearch("name"); event.accepted = true; return }
+    if (key >= Qt.Key_1 && key <= Qt.Key_9) { selectTab(key - Qt.Key_1); event.accepted = true; return }
+    if (key === Qt.Key_V) { togglePick(); event.accepted = true; return }
+    if (key === Qt.Key_Y) { copyToClipboard(false); event.accepted = true; return }
+    if (key === Qt.Key_X) { copyToClipboard(true); event.accepted = true; return }
+    if (key === Qt.Key_P) { paste(); event.accepted = true; return }
+    if (key === Qt.Key_R) { startInput("rename", current ? current.name : ""); event.accepted = true; return }
+    if (key === Qt.Key_D) { pendingTrash = true; status = "Press d again to move to Trash"; event.accepted = true; return }
+    if (key === Qt.Key_Z) { undoLast(); event.accepted = true; return }
+    if (key === Qt.Key_S) { sort = Browse.nextSort(sort); rebuild(); status = "Sort: " + sort; event.accepted = true; return }
 
     if (focusArea === "places") {
       if (key === Qt.Key_J || key === Qt.Key_Down) { placeCursor = Math.min(places.length - 1, placeCursor + 1); event.accepted = true; return }
       if (key === Qt.Key_K || key === Qt.Key_Up) { placeCursor = Math.max(0, placeCursor - 1); event.accepted = true; return }
-      if (key === Qt.Key_Return || key === Qt.Key_Enter) {
-        if (placeCursor >= 0 && placeCursor < places.length) go(places[placeCursor].path)
+      if (key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_L) {
+        if (places[placeCursor]) openPlace(places[placeCursor])
         event.accepted = true
         return
       }
-      if (key === Qt.Key_Slash) { startInput("filter", ""); event.accepted = true; return }
-      if (key === Qt.Key_Q || key === Qt.Key_Escape) { close(); event.accepted = true; return }
+      if (key === Qt.Key_Right || key === Qt.Key_Tab || key === Qt.Key_H || key === Qt.Key_Escape || key === Qt.Key_Q) {
+        if (key === Qt.Key_Q) close()
+        else focusArea = "list"
+        event.accepted = true
+        return
+      }
       return
     }
 
+    if (view === "dual" && activePane === "right") {
+      if (key === Qt.Key_J || key === Qt.Key_Down) { movePane2(1); event.accepted = true; return }
+      if (key === Qt.Key_K || key === Qt.Key_Up) { movePane2(-1); event.accepted = true; return }
+      if (key === Qt.Key_H || key === Qt.Key_Backspace) { goPane2(Browse.parent(pane2Path)); event.accepted = true; return }
+      if (key === Qt.Key_L || key === Qt.Key_Return || key === Qt.Key_Enter) { activatePane2(); event.accepted = true; return }
+      if (key === Qt.Key_Tab) { activePane = "left"; event.accepted = true; return }
+      if (key === Qt.Key_Space) { quickLook = true; event.accepted = true; return }
+      if (key === Qt.Key_Q) close()
+      event.accepted = true
+      return
+    }
+
+    if (shift && (key === Qt.Key_Down || key === Qt.Key_J)) {
+      if (listRows.length > 0) extendPick(Math.min(listRows.length - 1, cursor + 1))
+      event.accepted = true
+      return
+    }
+    if (shift && (key === Qt.Key_Up || key === Qt.Key_K)) {
+      if (listRows.length > 0) extendPick(Math.max(0, cursor - 1))
+      event.accepted = true
+      return
+    }
     if (key === Qt.Key_J || key === Qt.Key_Down) { move(1); event.accepted = true; return }
     if (key === Qt.Key_K || key === Qt.Key_Up) { move(-1); event.accepted = true; return }
-    if (key === Qt.Key_Home) { cursor = 0; list.positionViewAtIndex(0, ListView.Beginning); showPreview(); event.accepted = true; return }
-    if (key === Qt.Key_End) { cursor = Math.max(0, listRows.length - 1); list.positionViewAtIndex(cursor, ListView.End); showPreview(); event.accepted = true; return }
+    if (key === Qt.Key_Home) { cursor = 0; revealCursor(); loadColumn2(); showPreview(); event.accepted = true; return }
+    if (key === Qt.Key_End) { cursor = Math.max(0, listRows.length - 1); revealCursor(); loadColumn2(); showPreview(); event.accepted = true; return }
     if (key === Qt.Key_PageDown) { move(10); event.accepted = true; return }
     if (key === Qt.Key_PageUp) { move(-10); event.accepted = true; return }
-    if (key === Qt.Key_Return || key === Qt.Key_Enter) { activate(); event.accepted = true; return }
-    if (key === Qt.Key_Backspace) { go(Browse.parent(currentPath)); event.accepted = true; return }
-    if (key === Qt.Key_Slash) { startInput("filter", ""); event.accepted = true; return }
-    if (key === Qt.Key_Q || key === Qt.Key_Escape) { close(); event.accepted = true; return }
+    if (key === Qt.Key_L || key === Qt.Key_Return || key === Qt.Key_Enter) { activate(); event.accepted = true; return }
+    if (key === Qt.Key_H || key === Qt.Key_Backspace) { upFolder(); event.accepted = true; return }
+    if (key === Qt.Key_Space) { quickLook = true; event.accepted = true; return }
+    if (key === Qt.Key_Tab) {
+      if (view === "dual") activePane = "right"
+      else focusArea = "places"
+      event.accepted = true
+      return
+    }
+    if (key === Qt.Key_Escape) {
+      if (pickedCount > 0 || query !== "") {
+        clearPicks()
+        if (query !== "") { query = ""; rebuild() }
+        status = ""
+      } else close()
+      event.accepted = true
+      return
+    }
+    if (key === Qt.Key_Q) { close(); event.accepted = true; return }
   }
 
   // ---- IPC ---------------------------------------------------------------
@@ -1690,28 +1744,23 @@ Item {
       return
     }
     openAt(start || (tabs.length > 0 ? currentPath : home))
-    if (mode === "recent") enterRecent()
     if (mode === "terminal") openTerminalTab()
   }
-
-  property string pendingPath: ""
-  property string pendingMode: ""
 
   function openAt(path) {
     if (!path) path = home
     if (tabs.length === 0) openTab(path)
     else go(path)
-    if (places.length === 0) placesProc.running = true
     card.forceActiveFocus()
   }
 
   function close() {
     opened = false
-    if (notesOpen) closeNotes()
-    else if (notesText !== "") saveNotes()
     flushSession()
-    openWith = []
-    agents = []
+    quickLook = false
+    keySheet = false
+    menuOpen = false
+    if (searchOpen) searchOpen = false
     if (inputMode !== "none") endInput()
   }
 
@@ -1727,13 +1776,11 @@ Item {
     stdout: StdioCollector {
       onStreamFinished: {
         root.home = this.text.trim()
-        root.basePlaces = [{ name: "Home", path: root.home, removable: false, isDir: true }]
+        root.basePlaces = [{ name: "Home", path: root.home, icon: "\uf015", kind: "place", isDir: true }]
         root.refreshPlaces()
-        root.pinsFile = root.home + "/.local/share/vantageexplorer/pins.json"
-        pinsLoad.command = ["cat", root.pinsFile]
-        pinsLoad.running = true
-        root.notesFile = root.home + "/.local/share/vantageexplorer/notes.txt"
-        root.loadNotes()
+        root.tagsFile = root.home + "/.local/share/vantageexplorer/tags.json"
+        tagsLoad.command = ["cat", root.tagsFile]
+        tagsLoad.running = true
         root.sessionFile = root.home + "/.local/share/vantageexplorer/session.json"
         sessionLoad.command = ["cat", root.sessionFile]
         sessionLoad.running = true
@@ -1744,20 +1791,11 @@ Item {
 
   Process {
     id: placesProc
-    command: ["sh", "-c", "printf 'Home\\t%s\\n' \"$HOME\"; for d in Downloads Pictures Documents; do [ -d \"$HOME/$d\" ] && printf '%s\\t%s\\n' \"$d\" \"$HOME/$d\"; done; [ -d \"$HOME/Projects\" ] && printf 'Projects\\t%s\\n' \"$HOME/Projects\"; awk '$2 ~ /^\\/run\\/media\\// { print \"Drive\\t\" $2 }' /proc/self/mounts"]
+    command: ["sh", "-c",
+      "printf 'Home\\t%s\\n' \"$HOME\"; for d in Downloads Documents Music Pictures Videos; do [ -d \"$HOME/$d\" ] && printf '%s\\t%s\\n' \"$d\" \"$HOME/$d\"; done; [ -d \"$HOME/Projects\" ] && printf 'Projects\\t%s\\n' \"$HOME/Projects\"; [ -d \"$HOME/.local/share/Trash/files\" ] && printf 'Trash\\t%s\\n' \"$HOME/.local/share/Trash/files\""]
     stdout: StdioCollector {
       onStreamFinished: {
-        var fixed = []
-        var lines = this.text.split("\n")
-        for (var i = 0; i < lines.length; i++) {
-          if (!lines[i]) continue
-          var parts = lines[i].split("\t")
-          if (parts.length < 2) continue
-          fixed.push({ name: parts[0], path: parts[1], removable: parts[0] === "Drive", isDir: true })
-        }
-        root.basePlaces = fixed
-        root.refreshPlaces()
-        if (fixed.length > 0) { root.placeCursor = 0 }
+        root.applyBasePlaces(this.text)
         mountsProc.running = true
       }
     }
@@ -1771,63 +1809,87 @@ Item {
     }
   }
 
-  Process {
-    id: copyProc
-    command: ["true"]
-  }
+  Process { id: copyProc; command: ["true"] }
+  Process { id: tagsLoad; command: ["true"]; stdout: StdioCollector { onStreamFinished: root.applyTags(this.text) } }
+  Process { id: tagsWrite; command: ["true"] }
+  Process { id: listProc; command: ["true"]; stdout: StdioCollector { onStreamFinished: root.applyListing(this.text) } }
+  Process { id: list2Proc; command: ["true"]; stdout: StdioCollector { onStreamFinished: root.applyListing2(this.text) } }
+  Process { id: col2Proc; command: ["true"]; stdout: StdioCollector { onStreamFinished: root.applyListingCol2(this.text) } }
+  Process { id: actionProc; onExited: function (code) { root.afterAction(code) } }
+  Process { id: launcher; command: ["true"] }
 
   Process {
-    id: pinsLoad
+    id: thumbProc
+    property string thumbFile: ""
     command: ["true"]
-    stdout: StdioCollector {
-      onStreamFinished: root.applyPins(this.text)
+    onExited: function (code) {
+      if (code === 0) root.previewThumb = "file://" + thumbProc.thumbFile + "?v=" + root.thumbSeq
     }
   }
 
   Process {
-    id: pinsWrite
+    id: textProc
     command: ["true"]
+    stdout: StdioCollector { onStreamFinished: root.previewText = this.text }
   }
 
-  Timer {
-    id: filterTimer
-    interval: 80
-    repeat: false
-    onTriggered: root.rebuild()
+  Process {
+    id: mimeProc
+    command: ["true"]
+    stdout: StdioCollector { onStreamFinished: root.previewMime = this.text.trim() }
   }
 
-  Timer {
-    id: previewTimer
-    interval: 120
-    repeat: false
-    onTriggered: root.applyPreview()
-  }
-
-  Timer {
-    id: sessionSaveTimer
-    interval: 500
-    repeat: false
-    onTriggered: root.writeSession()
+  Process {
+    id: searchProc
+    command: ["true"]
+    stdout: StdioCollector { onStreamFinished: root.applySearch(this.text) }
   }
 
   Process {
     id: spaceProc
     command: ["true"]
-    stdout: StdioCollector {
-      onStreamFinished: root.applyFreeSpace(this.text)
-    }
+    stdout: StdioCollector { onStreamFinished: root.applyFreeSpace(this.text) }
   }
 
   Process {
-    id: deepProc
+    id: undoCheckProc
     command: ["true"]
-    stdout: StdioCollector {
-      onStreamFinished: root.applyDeepSearch(this.text)
-    }
+    onExited: function (code) { root.applyUndoCheck(code) }
   }
 
-  // One Process per terminal tab, made with a component so each session owns
-  // its own pty, its own collector and its own exit code.
+  Process {
+    id: pathCheckProc
+    command: ["true"]
+    onExited: function (code) { root.applyPathCheck(code) }
+  }
+
+  Process {
+    id: existsProc
+    command: ["true"]
+    onExited: function (code) { root.applyMoveMany(code) }
+  }
+
+  Process {
+    id: sessionLoad
+    command: ["true"]
+    stdout: StdioCollector { onStreamFinished: root.applySession(this.text) }
+  }
+
+  Process {
+    id: sessionCheck
+    command: ["true"]
+    onExited: function (code) { root.afterSessionCheck(code) }
+  }
+
+  Process { id: sessionWrite; command: ["true"] }
+
+  Timer { id: filterTimer; interval: 80; repeat: false; onTriggered: root.rebuild() }
+  Timer { id: previewTimer; interval: 120; repeat: false; onTriggered: root.applyPreview() }
+  Timer { id: sessionSaveTimer; interval: 500; repeat: false; onTriggered: root.writeSession() }
+  Timer { id: searchTimer; interval: 150; repeat: false; onTriggered: root.runSearch() }
+
+  // One Process per terminal tab in the text fallback, made with a component
+  // so each session owns its own pty, collector and exit code.
   Component {
     id: shellComp
 
@@ -1869,152 +1931,8 @@ Item {
     visible: false
   }
 
-  Process {
-    id: sessionLoad
-    command: ["true"]
-    stdout: StdioCollector {
-      onStreamFinished: root.applySession(this.text)
-    }
-  }
-
-  Process {
-    id: sessionCheck
-    command: ["true"]
-    onExited: function (code) { root.afterSessionCheck(code) }
-  }
-
-  Process {
-    id: sessionWrite
-    command: ["true"]
-  }
-
-  Process {
-    id: recentProc
-    command: ["true"]
-    stdout: StdioCollector {
-      onStreamFinished: root.applyRecent(this.text)
-    }
-  }
-
-  Process {
-    id: listProc
-    command: ["true"]
-    stdout: StdioCollector {
-      onStreamFinished: root.applyListing(this.text)
-    }
-  }
-
-  Process {
-    id: actionProc
-    onExited: function (code) { root.afterAction(code) }
-  }
-
-  Process {
-    id: launcher
-    command: ["true"]
-  }
-
-  Process {
-    id: thumbProc
-    property string thumbFile: ""
-    command: ["true"]
-    onExited: function (code) {
-      if (code === 0 && root.previewOn) preview.thumbPath = "file://" + thumbProc.thumbFile
-    }
-  }
-
-  Process {
-    id: textProc
-    command: ["true"]
-    stdout: StdioCollector {
-      onStreamFinished: preview.text = this.text
-    }
-  }
-
-  Process {
-    id: mimeProc
-    command: ["true"]
-    stdout: StdioCollector {
-      onStreamFinished: preview.text = this.text.trim()
-    }
-  }
-
-  Process {
-    id: agentsProc
-    command: ["true"]
-    stdout: StdioCollector {
-      onStreamFinished: root.applyAgents(this.text)
-    }
-  }
-
-  Process {
-    id: mimeFindProc
-    command: ["true"]
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var mime = this.text.trim()
-        mimeListProc.command = ["sh", "-c", "m=$1; for f in /usr/share/applications/*.desktop \"$HOME\"/.local/share/applications/*.desktop; do [ -f \"$f\" ] || continue; case \"$(sed -n 's/^MimeType=//p' \"$f\" | head -1)\" in *\";$m;\"*) printf '%s\\t%s\\n' \"$(sed -n 's/^Name=//p' \"$f\" | head -1)\" \"$f\";; esac; done", "sh", mime]
-        mimeListProc.running = true
-      }
-    }
-  }
-
-  Process {
-    id: mimeListProc
-    command: ["true"]
-    stdout: StdioCollector {
-      onStreamFinished: root.applyOpenWith(this.text)
-    }
-  }
-
-  Process {
-    id: contentProc
-    command: ["true"]
-    stdout: StdioCollector {
-      onStreamFinished: root.applyContentSearch(this.text)
-    }
-    onExited: function (code) {
-      if (code !== 0 && code !== 1) root.status = "rg failed (exit " + code + ")"
-      if (code === 127) root.status = "ripgrep is not installed"
-    }
-  }
-
-  Process {
-    id: undoCheckProc
-    command: ["true"]
-    onExited: function (code) { root.applyUndoCheck(code) }
-  }
-
-  Process {
-    id: notesLoad
-    command: ["true"]
-    stdout: StdioCollector { onStreamFinished: root.applyNotes(this.text) }
-  }
-
-  Process { id: notesSave; command: ["true"] }
-
-  Timer { id: notesSaveTimer; interval: 600; repeat: false; onTriggered: root.saveNotes() }
-  Timer { id: notesNoteTimer; interval: 1400; repeat: false; onTriggered: root.notesNote = "" }
-
-  Process {
-    id: pathCheckProc
-    command: ["true"]
-    onExited: function (code) { root.applyPathCheck(code) }
-  }
-
-  Process {
-    id: existsProc
-    command: ["true"]
-    onExited: function (code) {
-      if (root.moveCheckPaths.length > 0) root.applyMoveMany(code)
-      else root.applyMoveCheck(code)
-    }
-  }
-
   // ---- window ------------------------------------------------------------
 
-  // A right-edge panel window. One window; a multi-monitor spread is a later
-  // setting. shortcut: single screen, add a screen selector when asked
   PanelWindow {
     id: win
     visible: root.opened
@@ -2029,11 +1947,7 @@ Item {
     implicitWidth: root.panelWidth
     implicitHeight: root.panelHeight
     color: "transparent"
-    // Float over the tiled layout: reserve no space, so opening the panel
-    // never resizes or reflows the windows behind it.
     exclusiveZone: 0
-    // OnDemand, never Exclusive: the panel takes the keyboard only after a
-    // click, so the windows behind it keep their keys while it is open.
     WlrLayershell.keyboardFocus: root.opened ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
     WlrLayershell.namespace: "omarchy-vantageexplorer"
 
@@ -2066,1077 +1980,1651 @@ Item {
 
       ColumnLayout {
         anchors.fill: parent
-        anchors.margins: Style.space(14)
-        spacing: Style.space(8)
+        anchors.margins: Style.space(10)
+        spacing: Style.space(4)
 
+        // ---- path bar ----------------------------------------------------
         RowLayout {
+          id: pathBar
           Layout.fillWidth: true
-          spacing: Style.space(8)
+          Layout.fillHeight: false
+          Layout.preferredHeight: Style.space(26)
+          implicitHeight: Style.space(26)
+          spacing: Style.space(1)
 
-          Text {
-            text: "\uf07b"
-            color: Commons.Color.accent
-            font.family: Style.font.family
-            font.pixelSize: Style.font.title
-          }
-
-          Text {
-            text: "Vantage Explorer"
-            color: Commons.Color.popups.text
-            font.family: Style.font.family
-            font.pixelSize: Style.font.title
-            font.bold: true
-          }
-
-          Item { Layout.fillWidth: true }
-
-          // Two actions that are easier to press than to remember: a terminal
-          // here, and the path of what is selected.
           Rectangle {
             Layout.preferredWidth: Style.space(22)
             Layout.preferredHeight: Style.space(22)
-            radius: Style.space(6)
-            color: termMouse.containsMouse ? Util.alpha(Commons.Color.accent, 0.18) : "transparent"
+            radius: Style.space(4)
+            color: backMouse.containsMouse ? Util.alpha(Commons.Color.foreground, 0.1) : "transparent"
+            Text {
+              anchors.centerIn: parent
+              text: "\uf060"
+              color: Util.alpha(Commons.Color.popups.text, root.histAt > 0 ? 0.75 : 0.25)
+              font.family: Style.font.family
+              font.pixelSize: Style.font.caption
+            }
+            MouseArea { id: backMouse; anchors.fill: parent; hoverEnabled: true; onClicked: root.back() }
+          }
 
+          Rectangle {
+            Layout.preferredWidth: Style.space(22)
+            Layout.preferredHeight: Style.space(22)
+            radius: Style.space(4)
+            color: fwdMouse.containsMouse ? Util.alpha(Commons.Color.foreground, 0.1) : "transparent"
+            Text {
+              anchors.centerIn: parent
+              text: "\uf061"
+              color: Util.alpha(Commons.Color.popups.text, root.histAt < root.hist.length - 1 ? 0.75 : 0.25)
+              font.family: Style.font.family
+              font.pixelSize: Style.font.caption
+            }
+            MouseArea { id: fwdMouse; anchors.fill: parent; hoverEnabled: true; onClicked: root.forward() }
+          }
+
+          // Breadcrumbs: every piece opens the folder it names.
+          Flickable {
+            id: crumbFlick
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            contentWidth: crumbs.width
+            contentHeight: height
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            onWidthChanged: root.scrollCrumbs()
+            onContentWidthChanged: root.scrollCrumbs()
+
+            Row {
+              id: crumbs
+              height: crumbFlick.height
+              spacing: 0
+
+              Repeater {
+                model: root.pathParts(root.currentPath)
+
+                Row {
+                  required property var modelData
+                  required property int index
+                  height: crumbs.height
+
+                  Text {
+                    visible: index > 0
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: " / "
+                    color: Util.alpha(Commons.Color.popups.text, 0.3)
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.caption
+                  }
+
+                  Rectangle {
+                    width: crumbLabel.implicitWidth + Style.space(8)
+                    height: parent.height
+                    radius: Style.space(4)
+                    color: crumbMouse.containsMouse ? Util.alpha(Commons.Color.foreground, 0.08) : "transparent"
+                    anchors.verticalCenter: parent.verticalCenter
+
+                    Text {
+                      id: crumbLabel
+                      anchors.centerIn: parent
+                      text: modelData.name
+                      color: index === root.pathParts(root.currentPath).length - 1
+                        ? Commons.Color.popups.text
+                        : Util.alpha(Commons.Color.popups.text, 0.62)
+                      font.family: Style.font.family
+                      font.pixelSize: Style.font.caption
+                      font.bold: index === root.pathParts(root.currentPath).length - 1
+                    }
+
+                    MouseArea {
+                      id: crumbMouse
+                      anchors.fill: parent
+                      hoverEnabled: true
+                      onClicked: root.go(modelData.path)
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          // New tab and the terminal tab.
+          Rectangle {
+            Layout.preferredWidth: Style.space(22)
+            Layout.preferredHeight: Style.space(22)
+            radius: Style.space(4)
+            color: plusMouse.containsMouse ? Util.alpha(Commons.Color.foreground, 0.1) : "transparent"
+            Text {
+              anchors.centerIn: parent
+              text: "\uf067"
+              color: Util.alpha(Commons.Color.popups.text, 0.55)
+              font.family: Style.font.family
+              font.pixelSize: Math.round(Style.font.caption * 0.85)
+            }
+            MouseArea { id: plusMouse; anchors.fill: parent; hoverEnabled: true; onClicked: root.openTab(root.currentPath || root.home) }
+          }
+
+          Rectangle {
+            Layout.preferredWidth: Style.space(22)
+            Layout.preferredHeight: Style.space(22)
+            radius: Style.space(4)
+            color: termBtnMouse.containsMouse ? Util.alpha(Commons.Color.foreground, 0.1) : "transparent"
             Text {
               anchors.centerIn: parent
               text: "\uf120"
-              color: Util.alpha(Commons.Color.popups.text, 0.7)
+              color: root.terminalMode ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.55)
               font.family: Style.font.family
-              font.pixelSize: Style.font.caption
+              font.pixelSize: Math.round(Style.font.caption * 0.9)
             }
-
-            MouseArea {
-              id: termMouse
-              anchors.fill: parent
-              hoverEnabled: true
-              onClicked: root.openTerminalTab()
-            }
+            MouseArea { id: termBtnMouse; anchors.fill: parent; hoverEnabled: true; onClicked: root.openTerminalTab() }
           }
 
           Rectangle {
-            Layout.preferredWidth: Style.space(22)
-            Layout.preferredHeight: Style.space(22)
-            radius: Style.space(6)
-            color: copyMouse.containsMouse ? Util.alpha(Commons.Color.accent, 0.18) : "transparent"
-
-            Text {
-              anchors.centerIn: parent
-              text: "\uf0c5"
-              color: Util.alpha(Commons.Color.popups.text, 0.7)
-              font.family: Style.font.family
-              font.pixelSize: Style.font.caption
-            }
-
-            MouseArea {
-              id: copyMouse
-              anchors.fill: parent
-              hoverEnabled: true
-              onClicked: root.copyPath()
-            }
+            Layout.preferredWidth: 1
+            Layout.preferredHeight: Style.space(16)
+            Layout.leftMargin: Style.space(4)
+            Layout.rightMargin: Style.space(4)
+            color: Util.alpha(Commons.Color.popups.border, 0.5)
           }
 
-          Rectangle {
-            Layout.preferredWidth: Style.space(22)
-            Layout.preferredHeight: Style.space(22)
-            radius: Style.space(6)
-            color: notesMouse.containsMouse ? Util.alpha(Commons.Color.accent, 0.18) : "transparent"
+          // The four view buttons.
+          Repeater {
+            model: [
+              { v: "list", icon: "\uf03a" },
+              { v: "columns", icon: "\uf0db" },
+              { v: "grid", icon: "\uf009" },
+              { v: "dual", icon: "\uf0c9" }
+            ]
 
-            Text {
-              anchors.centerIn: parent
-              text: "\uf249"
-              color: root.notesOpen ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.7)
-              font.family: Style.font.family
-              font.pixelSize: Style.font.caption
-            }
-
-            MouseArea {
-              id: notesMouse
-              anchors.fill: parent
-              hoverEnabled: true
-              onClicked: root.notesOpen ? root.closeNotes() : root.openNotes()
-            }
-          }
-
-          Rectangle {
-            visible: !root.terminalMode
-            Layout.preferredHeight: Style.space(20)
-            Layout.preferredWidth: countLabel.implicitWidth + Style.space(16)
-            radius: height / 2
-            color: Util.alpha(Commons.Color.accent, 0.14)
-            border.width: 1
-            border.color: Util.alpha(Commons.Color.accent, 0.3)
-
-            Text {
-              id: countLabel
-              anchors.centerIn: parent
-              text: root.busy
-                ? "working…"
-                : root.pickedCount > 0
-                  ? String(root.pickedCount) + " picked"
-                  : String(root.listRows.length) + (root.listRows.length === 1 ? " item" : " items")
-              color: Commons.Color.accent
-              font.family: Style.font.family
-              font.pixelSize: Style.font.caption
+            Rectangle {
+              required property var modelData
+              readonly property bool on: root.view === modelData.v
+              Layout.preferredWidth: Style.space(22)
+              Layout.preferredHeight: Style.space(22)
+              radius: Style.space(4)
+              color: on ? Util.alpha(Commons.Color.accent, 0.24)
+                : viewMouse.containsMouse ? Util.alpha(Commons.Color.foreground, 0.1) : "transparent"
+              Text {
+                anchors.centerIn: parent
+                text: modelData.icon
+                color: on ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.6)
+                font.family: Style.font.family
+                font.pixelSize: Math.round(Style.font.caption * 0.9)
+              }
+              MouseArea { id: viewMouse; anchors.fill: parent; hoverEnabled: true; onClicked: root.setView(modelData.v) }
             }
           }
         }
 
-        // A hairline sets the header apart without a second box.
-        Rectangle {
-          Layout.fillWidth: true
-          Layout.preferredHeight: 1
-          color: Util.alpha(Commons.Color.popups.border, 0.6)
-        }
-
-        // The tab strip. Folder tabs and the terminal tab sit on one row, with
-        // the terminal as one of them rather than a section of the body.
+        // ---- tab strip ---------------------------------------------------
         RowLayout {
           id: tabStrip
+          visible: root.totalTabs > 1
           Layout.fillWidth: true
-          Layout.preferredHeight: Style.space(32)
-          Layout.topMargin: Style.space(2)
+          Layout.fillHeight: false
+          Layout.preferredHeight: visible ? root.tabStripHeight : 0
+          implicitHeight: visible ? root.tabStripHeight : 0
           spacing: Style.space(2)
 
           Flickable {
             id: tabFlick
             Layout.fillWidth: true
-            Layout.preferredHeight: Style.space(32)
-            clip: true
+            Layout.preferredHeight: Style.space(24)
             contentWidth: tabRow.width
-            contentHeight: tabRow.height
+            contentHeight: height
+            clip: true
             boundsBehavior: Flickable.StopAtBounds
-            flickableDirection: Flickable.HorizontalFlick
-            WheelHandler {
-              onWheel: function(e) {
-                tabFlick.contentX = Math.max(0, Math.min(tabFlick.contentWidth - tabFlick.width, tabFlick.contentX - e.angleDelta.y * 0.6))
-              }
-            }
+
             Row {
               id: tabRow
               spacing: Style.space(2)
 
-          Repeater {
-            model: root.tabs
-            Rectangle {
-              required property var modelData
-              required property int index
-              readonly property bool active: index === root.tabIndex && !root.terminalMode
+              Repeater {
+                model: root.tabs
 
-              width: root.tabWidthFor(root.tabs.length + root.termSessions.length)
-              height: Style.space(28)
-              radius: Style.space(5)
-              color: index === root.dropTab
-                ? Util.alpha(Commons.Color.accent, 0.4)
-                : active
-                  ? Util.alpha(Commons.Color.accent, 0.16)
-                  : tabMouse.containsMouse ? Util.alpha(Commons.Color.popups.text, 0.06) : "transparent"
-
-              Rectangle {
-                visible: active
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                anchors.leftMargin: Style.space(6)
-                anchors.rightMargin: Style.space(6)
-                height: 2
-                radius: 1
-                color: Commons.Color.accent
-              }
-
-              RowLayout {
-                // Above the tab's own MouseArea, or the close glyph never gets
-                // the click and the tab just selects itself.
-                z: 2
-                anchors.fill: parent
-                anchors.leftMargin: Style.space(8)
-                anchors.rightMargin: Style.space(4)
-                spacing: Style.space(6)
-
-                Text {
-                  // A narrow tab gives its room to the name and the close button.
-                  visible: parent.width > Style.space(96)
-                  text: "\uf07b"
-                  color: active ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.45)
-                  font.family: Style.font.family
-                  font.pixelSize: Style.font.caption
-                }
-
-                Text {
-                  id: tabText
-                  Layout.fillWidth: true
-                  text: modelData.title
-                  elide: Text.ElideMiddle
-                  color: active ? Commons.Color.popups.text : Util.alpha(Commons.Color.popups.text, 0.6)
-                  font.family: Style.font.family
-                  font.pixelSize: Style.font.caption
-                }
-
-                Text {
-                  id: tabCloseGlyph
-                  text: "×"
-                  color: tabClose.containsMouse ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.4)
-                  font.family: Style.font.family
-                  font.pixelSize: Math.round(Style.font.caption * 0.8)
-
-                  MouseArea {
-                    id: tabClose
-                    anchors.fill: parent
-                    anchors.margins: -Style.space(4)
-                    hoverEnabled: true
-                    onClicked: root.closeTabAt(index)
-                  }
-                }
-              }
-
-              MouseArea {
-                id: tabMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                onClicked: function (mouse) {
-                  // The × sits at the right edge. A click there closes even if
-                  // this area is the one that receives it.
-                  if (mouse.x > width - Style.space(26)) root.closeTabAt(index)
-                  else root.selectTab(index)
-                }
-              }
-            }
-          }
-
-          // One tab per terminal session, each in the folder it was opened in.
-          Repeater {
-            model: root.termSessions
-
-            Rectangle {
-              required property var modelData
-              required property int index
-              readonly property bool active: index === root.termIndex
-
-              width: root.tabWidthFor(root.tabs.length + root.termSessions.length)
-              height: Style.space(28)
-              radius: Style.space(5)
-              color: root.tabs.length + index === root.dropTab
-                ? Util.alpha(Commons.Color.accent, 0.4)
-                : active
-                  ? Util.alpha(Commons.Color.accent, 0.16)
-                  : termTabMouse.containsMouse ? Util.alpha(Commons.Color.popups.text, 0.06) : "transparent"
-
-              Rectangle {
-                visible: active
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                anchors.leftMargin: Style.space(6)
-                anchors.rightMargin: Style.space(6)
-                height: 2
-                radius: 1
-                color: Commons.Color.accent
-              }
-
-              RowLayout {
-                z: 2
-                anchors.fill: parent
-                anchors.leftMargin: Style.space(8)
-                anchors.rightMargin: Style.space(4)
-                spacing: Style.space(6)
-
-                Text {
-                  text: "\uf120"
-                  color: active ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.45)
-                  font.family: Style.font.family
-                  font.pixelSize: Style.font.caption
-                }
-
-                Text {
-                  id: termTabLabel
-                  Layout.fillWidth: true
-                  text: modelData.title
-                  elide: Text.ElideMiddle
-                  color: active ? Commons.Color.popups.text : Util.alpha(Commons.Color.popups.text, 0.6)
-                  font.family: Style.font.family
-                  font.pixelSize: Style.font.caption
-                }
-
-                Text {
-                  text: "×"
-                  color: termTabClose.containsMouse ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.4)
-                  font.family: Style.font.family
-                  font.pixelSize: Math.round(Style.font.caption * 0.9)
-
-                  MouseArea {
-                    id: termTabClose
-                    anchors.fill: parent
-                    anchors.margins: -Style.space(4)
-                    hoverEnabled: true
-                    onClicked: root.closeTerminalAt(index)
-                  }
-                }
-              }
-
-              MouseArea {
-                id: termTabMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                onClicked: function (mouse) {
-                  if (mouse.x > width - Style.space(26)) root.closeTerminalAt(index)
-                  else root.termIndex = index
-                }
-              }
-            }
-          }
-
-
-            }
-          }
-
-          Rectangle {
-            Layout.alignment: Qt.AlignVCenter
-            width: Style.space(24)
-            height: Style.space(24)
-            radius: Style.space(5)
-            color: stripTermMouse.containsMouse ? Util.alpha(Commons.Color.accent, 0.2) : "transparent"
-
-            Text {
-              anchors.centerIn: parent
-              text: "\uf120"
-              color: root.terminalMode ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.5)
-              font.family: Style.font.family
-              font.pixelSize: Math.round(Style.font.caption * 0.9)
-            }
-
-            MouseArea {
-              id: stripTermMouse
-              anchors.fill: parent
-              hoverEnabled: true
-              onClicked: root.openTerminalTab()
-            }
-          }
-
-          Rectangle {
-            Layout.alignment: Qt.AlignVCenter
-            width: Style.space(24)
-            height: Style.space(24)
-            radius: Style.space(5)
-            color: plusMouse.containsMouse ? Util.alpha(Commons.Color.accent, 0.2) : "transparent"
-
-            Text {
-              anchors.centerIn: parent
-              text: "\uf067"
-              color: Util.alpha(Commons.Color.popups.text, 0.5)
-              font.family: Style.font.family
-              font.pixelSize: Math.round(Style.font.caption * 0.9)
-            }
-
-            MouseArea {
-              id: plusMouse
-              anchors.fill: parent
-              hoverEnabled: true
-              onClicked: root.openTab(root.currentPath)
-            }
-          }
-        }
-
-        RowLayout {
-          id: bodyRow
-          visible: !root.terminalMode
-          Layout.fillWidth: true
-          Layout.fillHeight: true
-          spacing: Style.space(10)
-
-          Rectangle {
-            Layout.preferredWidth: Style.space(118)
-            Layout.fillHeight: true
-            color: Util.alpha(Commons.Color.background, 0.5)
-            radius: Style.space(8)
-            border.width: 1
-            border.color: root.focusArea === "places"
-              ? Util.alpha(Commons.Color.accent, 0.6)
-              : Util.alpha(Commons.Color.popups.border, 0.5)
-
-            ColumnLayout {
-              anchors.fill: parent
-              anchors.margins: Style.space(6)
-              spacing: Style.space(4)
-
-              Text {
-                Layout.leftMargin: Style.space(6)
-                text: "PLACES"
-                color: Util.alpha(Commons.Color.popups.text, 0.38)
-                font.family: Style.font.family
-                font.pixelSize: Math.round(Style.font.caption * 0.85)
-                font.letterSpacing: 1
-              }
-
-              ListView {
-                id: placeList
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                model: root.places
-                currentIndex: root.placeCursor
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                delegate: Rectangle {
+                Rectangle {
                   required property var modelData
                   required property int index
-                  width: placeList.width
-                  height: root.placeHeight
-                  radius: Style.space(5)
-                  color: index === root.dropPlace
-                    ? Util.alpha(Commons.Color.accent, 0.45)
-                    : index === root.placeCursor && root.focusArea === "places"
-                      ? Util.alpha(Commons.Color.accent, 0.2)
-                      : placeMouse.containsMouse ? Util.alpha(Commons.Color.popups.text, 0.07) : "transparent"
+                  readonly property bool active: index === root.tabIndex && !root.terminalMode
+                  width: root.tabWidthFor(root.totalTabs)
+                  height: Style.space(24)
+                  radius: Style.space(4)
+                  color: active ? Util.alpha(Commons.Color.accent, 0.16)
+                    : foldMouse.containsMouse ? Util.alpha(Commons.Color.foreground, 0.07) : "transparent"
 
                   Rectangle {
-                    visible: index === root.placeCursor && root.focusArea === "places"
+                    visible: active
                     anchors.left: parent.left
-                    anchors.top: parent.top
+                    anchors.right: parent.right
                     anchors.bottom: parent.bottom
-                    width: 2
+                    anchors.leftMargin: Style.space(4)
+                    anchors.rightMargin: Style.space(4)
+                    height: 2
                     radius: 1
                     color: Commons.Color.accent
                   }
 
-                  RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: Style.space(8)
-                    anchors.rightMargin: Style.space(6)
-                    spacing: Style.space(6)
+                  Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: Style.space(6)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "\uf07b"
+                    color: active ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.4)
+                    font.family: Style.font.family
+                    font.pixelSize: Math.round(Style.font.caption * 0.85)
+                  }
 
-                    Text {
-                      text: modelData.pinned ? "\uf005" : modelData.recent ? "\uf017" : "\uf07b"
-                      color: modelData.pinned ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.55)
-                      font.family: Style.font.family
-                      font.pixelSize: Style.font.caption
-                    }
+                  Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: Style.space(20)
+                    anchors.right: parent.right
+                    anchors.rightMargin: Style.space(18)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: modelData.title
+                    elide: Text.ElideRight
+                    color: active ? Commons.Color.popups.text : Util.alpha(Commons.Color.popups.text, 0.6)
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.caption
+                  }
 
-                    Text {
-                      Layout.fillWidth: true
-                      text: modelData.name
-                      elide: Text.ElideRight
-                      color: Util.alpha(Commons.Color.popups.text, 0.85)
-                      font.family: Style.font.family
-                      font.pixelSize: Style.font.caption
+                  Text {
+                    anchors.right: parent.right
+                    anchors.rightMargin: Style.space(4)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "×"
+                    color: foldClose.containsMouse ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.4)
+                    font.family: Style.font.family
+                    font.pixelSize: Math.round(Style.font.caption * 0.85)
+
+                    MouseArea {
+                      id: foldClose
+                      anchors.fill: parent
+                      anchors.margins: -Style.space(4)
+                      hoverEnabled: true
+                      onClicked: root.closeTabAt(index)
                     }
                   }
 
                   MouseArea {
-                    id: placeMouse
+                    id: foldMouse
                     anchors.fill: parent
                     hoverEnabled: true
-                    onClicked: root.openPlace(modelData)
-                    onDoubleClicked: if (modelData.isDir !== false) root.openTab(modelData.path)
+                    onClicked: function (mouse) {
+                      if (mouse.x > width - Style.space(22)) root.closeTabAt(index)
+                      else root.selectTab(index)
+                    }
                   }
                 }
               }
-            }
-          }
 
-          ListView {
-            id: list
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            model: root.listRows
-            currentIndex: root.cursor
-            clip: true
-            reuseItems: true
-            cacheBuffer: root.rowHeight * 8
-            boundsBehavior: Flickable.StopAtBounds
-            delegate: Rectangle {
-              required property var modelData
-              required property int index
-              width: list.width
-              height: root.rowHeight
-              radius: Style.space(4)
-              color: index === root.dropRow
-                ? Util.alpha(Commons.Color.accent, 0.4)
-                : root.isPicked(root.rowPath(modelData))
-                  ? Util.alpha(Commons.Color.accent, 0.28)
-                  : index === root.cursor
-                    ? Util.alpha(Commons.Color.accent, 0.2)
-                    : rowMouse.containsMouse ? Util.alpha(Commons.Color.popups.text, 0.06) : "transparent"
-              // Anchored text instead of a layout: a row costs a fraction of
-              // the layout pass it used to, which shows while scrolling.
-              Text {
-                id: rowIcon
-                anchors.left: parent.left
-                anchors.leftMargin: Style.space(6)
-                anchors.verticalCenter: parent.verticalCenter
-                width: Style.space(16)
-                horizontalAlignment: Text.AlignHCenter
-                text: modelData.isDir ? "\uf07b" : (Browse.kindOf(modelData.name) === "image" ? "\uf1c5" : "\uf15b")
-                color: modelData.isDir ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.7)
-                font.family: Style.font.family
-                font.pixelSize: Style.font.title
-              }
+              Repeater {
+                model: root.termSessions
 
-              Text {
-                id: rowTime
-                visible: list.width > Style.space(460)
-                anchors.right: parent.right
-                anchors.rightMargin: Style.space(6)
-                anchors.verticalCenter: parent.verticalCenter
-                text: Browse.time(modelData.mtime)
-                color: Util.alpha(Commons.Color.popups.text, 0.45)
-                font.family: Style.font.family
-                font.pixelSize: Style.font.caption
-              }
+                Rectangle {
+                  required property var modelData
+                  required property int index
+                  readonly property bool active: index === root.termIndex
+                  width: root.tabWidthFor(root.totalTabs)
+                  height: Style.space(24)
+                  radius: Style.space(4)
+                  color: active ? Util.alpha(Commons.Color.accent, 0.16)
+                    : termTabMouse.containsMouse ? Util.alpha(Commons.Color.foreground, 0.07) : "transparent"
 
-              Text {
-                id: rowSize
-                anchors.right: rowTime.visible ? rowTime.left : parent.right
-                anchors.rightMargin: Style.space(6)
-                anchors.verticalCenter: parent.verticalCenter
-                text: modelData.isDir ? "" : Browse.size(modelData.size)
-                color: Util.alpha(Commons.Color.popups.text, 0.55)
-                font.family: Style.font.family
-                font.pixelSize: Style.font.caption
-              }
-
-              Text {
-                id: rowName
-                anchors.left: rowIcon.right
-                anchors.leftMargin: Style.space(8)
-                anchors.right: rowSize.left
-                anchors.rightMargin: Style.space(8)
-                anchors.verticalCenter: parent.verticalCenter
-                text: modelData.name
-                elide: Text.ElideMiddle
-                color: Commons.Color.popups.text
-                font.family: Style.font.family
-                font.pixelSize: Style.font.body
-              }
-
-              MouseArea {
-                id: rowMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                property point pressPos
-                // A click selects; a press and a move drags the row onto a
-                // folder or a place, which moves the file there.
-                onClicked: function(m) {
-                  if (m.modifiers & Qt.ShiftModifier) { root.extendPick(index); return }
-                  root.cursor = index
-                  root.showPreview()
-                }
-                onDoubleClicked: root.activate()
-                onPressed: function(m) {
-                  root.cursor = index
-                  root.showPreview()
-                  pressPos = Qt.point(m.x, m.y)
-                }
-                onPositionChanged: function(m) {
-                  if (!pressed) return
-                  if (!root.dragging) {
-                    if (Math.abs(m.x - pressPos.x) < 8 && Math.abs(m.y - pressPos.y) < 8) return
-                    root.startDrag(index)
+                  Rectangle {
+                    visible: active
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.leftMargin: Style.space(4)
+                    anchors.rightMargin: Style.space(4)
+                    height: 2
+                    radius: 1
+                    color: Commons.Color.accent
                   }
-                  var p = mapToItem(card, m.x, m.y)
-                  root.updateDrag(p.x, p.y)
+
+                  Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: Style.space(6)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "\uf120"
+                    color: active ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.4)
+                    font.family: Style.font.family
+                    font.pixelSize: Math.round(Style.font.caption * 0.85)
+                  }
+
+                  Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: Style.space(20)
+                    anchors.right: parent.right
+                    anchors.rightMargin: Style.space(18)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: modelData.title
+                    elide: Text.ElideRight
+                    color: active ? Commons.Color.popups.text : Util.alpha(Commons.Color.popups.text, 0.6)
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.caption
+                  }
+
+                  Text {
+                    anchors.right: parent.right
+                    anchors.rightMargin: Style.space(4)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "×"
+                    color: termClose.containsMouse ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.4)
+                    font.family: Style.font.family
+                    font.pixelSize: Math.round(Style.font.caption * 0.85)
+
+                    MouseArea {
+                      id: termClose
+                      anchors.fill: parent
+                      anchors.margins: -Style.space(4)
+                      hoverEnabled: true
+                      onClicked: root.closeTerminalAt(index)
+                    }
+                  }
+
+                  MouseArea {
+                    id: termTabMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: function (mouse) {
+                      if (mouse.x > width - Style.space(22)) root.closeTerminalAt(index)
+                      else { root.termIndex = index; root.showTermSession(); root.focusTermInput() }
+                    }
+                  }
                 }
-                onReleased: if (root.dragging) root.finishDrag()
-                onCanceled: if (root.dragging) root.cancelDrag()
               }
             }
           }
 
           Rectangle {
-            visible: root.previewOn
-            Layout.preferredWidth: root.previewOn ? Style.space(150) : 0
-            Layout.fillHeight: true
-            color: Util.alpha(Commons.Color.background, 0.5)
-            radius: Style.space(8)
+            Layout.preferredWidth: 1
+            Layout.preferredHeight: Style.space(16)
+            color: Util.alpha(Commons.Color.popups.border, 0.5)
+          }
+        }
+
+        // ---- body --------------------------------------------------------
+        Item {
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+
+          // Folder views and the rail.
+          RowLayout {
+            id: bodyRow
+            anchors.fill: parent
+            spacing: Style.space(6)
+            visible: !root.terminalMode && !root.searchOpen
+
+            // ---- rail ----------------------------------------------------
+            Rectangle {
+              id: rail
+              visible: root.sidebarOn
+              Layout.preferredWidth: root.sidebarOn ? Style.space(102) : 0
+              Layout.fillHeight: true
+              color: "transparent"
+
+              ColumnLayout {
+                anchors.fill: parent
+                spacing: Style.space(2)
+
+                Text {
+                  Layout.leftMargin: Style.space(6)
+                  Layout.topMargin: Style.space(2)
+                  text: "PLACES"
+                  color: Util.alpha(Commons.Color.popups.text, 0.38)
+                  font.family: Style.font.family
+                  font.pixelSize: Math.round(Style.font.caption * 0.8)
+                  font.letterSpacing: 1
+                }
+
+                ListView {
+                  id: placeList
+                  Layout.fillWidth: true
+                  Layout.preferredHeight: root.basePlaces.length * root.placeHeight
+                  model: root.basePlaces
+                  interactive: false
+                  clip: true
+
+                  delegate: Rectangle {
+                    required property var modelData
+                    required property int index
+                    readonly property bool active: root.currentPath === modelData.path && !root.terminalMode
+                    width: placeList.width
+                    height: root.placeHeight
+                    radius: Style.space(4)
+                    color: root.placeDropped(index, "places") ? Util.alpha(Commons.Color.accent, 0.45)
+                      : root.placeSelected(index, "places") ? Util.alpha(Commons.Color.accent, 0.24)
+                      : active ? Util.alpha(Commons.Color.accent, 0.14)
+                      : placeMouse.containsMouse ? Util.alpha(Commons.Color.foreground, 0.06) : "transparent"
+
+                    Rectangle {
+                      visible: root.placeSelected(index, "places")
+                      anchors.left: parent.left
+                      anchors.verticalCenter: parent.verticalCenter
+                      width: 2
+                      height: parent.height - 8
+                      radius: 1
+                      color: Commons.Color.accent
+                    }
+
+                    Text {
+                      anchors.left: parent.left
+                      anchors.leftMargin: Style.space(6)
+                      anchors.verticalCenter: parent.verticalCenter
+                      text: modelData.icon
+                      color: root.currentPath === modelData.path ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.55)
+                      font.family: Style.font.family
+                      font.pixelSize: Style.font.caption
+                    }
+
+                    Text {
+                      anchors.left: parent.left
+                      anchors.leftMargin: Style.space(22)
+                      anchors.right: parent.right
+                      anchors.rightMargin: Style.space(4)
+                      anchors.verticalCenter: parent.verticalCenter
+                      text: modelData.name
+                      elide: Text.ElideRight
+                      color: root.currentPath === modelData.path ? Commons.Color.popups.text : Util.alpha(Commons.Color.popups.text, 0.78)
+                      font.family: Style.font.family
+                      font.pixelSize: Style.font.caption
+                    }
+
+                    MouseArea {
+                      id: placeMouse
+                      anchors.fill: parent
+                      hoverEnabled: true
+                      onClicked: {
+                        root.placeCursor = root.placeIndexIn("places", index)
+                        root.focusArea = "list"
+                        root.openPlace(modelData)
+                      }
+                    }
+                  }
+                }
+
+                Text {
+                  visible: root.mountPlaces.length > 0
+                  Layout.leftMargin: Style.space(6)
+                  Layout.topMargin: Style.space(4)
+                  text: "DEVICES"
+                  color: Util.alpha(Commons.Color.popups.text, 0.38)
+                  font.family: Style.font.family
+                  font.pixelSize: Math.round(Style.font.caption * 0.8)
+                  font.letterSpacing: 1
+                }
+
+                ListView {
+                  id: deviceList
+                  visible: root.mountPlaces.length > 0
+                  Layout.fillWidth: true
+                  Layout.preferredHeight: root.mountPlaces.length * root.placeHeight
+                  model: root.mountPlaces
+                  interactive: false
+                  clip: true
+
+                  delegate: Rectangle {
+                    required property var modelData
+                    required property int index
+                    readonly property bool active: root.currentPath === modelData.path
+                    width: deviceList.width
+                    height: root.placeHeight
+                    radius: Style.space(4)
+                    color: root.placeDropped(index, "devices") ? Util.alpha(Commons.Color.accent, 0.45)
+                      : root.placeSelected(index, "devices") ? Util.alpha(Commons.Color.accent, 0.24)
+                      : active ? Util.alpha(Commons.Color.accent, 0.14)
+                      : deviceMouse.containsMouse ? Util.alpha(Commons.Color.foreground, 0.06) : "transparent"
+
+                    Text {
+                      anchors.left: parent.left
+                      anchors.leftMargin: Style.space(6)
+                      anchors.verticalCenter: parent.verticalCenter
+                      text: modelData.icon
+                      color: Util.alpha(Commons.Color.popups.text, 0.55)
+                      font.family: Style.font.family
+                      font.pixelSize: Style.font.caption
+                    }
+
+                    Text {
+                      anchors.left: parent.left
+                      anchors.leftMargin: Style.space(22)
+                      anchors.right: parent.right
+                      anchors.rightMargin: Style.space(4)
+                      anchors.verticalCenter: parent.verticalCenter
+                      text: modelData.name
+                      elide: Text.ElideRight
+                      color: Util.alpha(Commons.Color.popups.text, 0.78)
+                      font.family: Style.font.family
+                      font.pixelSize: Style.font.caption
+                    }
+
+                    MouseArea {
+                      id: deviceMouse
+                      anchors.fill: parent
+                      hoverEnabled: true
+                      onClicked: {
+                        root.placeCursor = root.placeIndexIn("devices", index)
+                        root.focusArea = "list"
+                        root.openPlace(modelData)
+                      }
+                    }
+                  }
+                }
+
+                Item { Layout.fillHeight: true }
+              }
+            }
+
+            // ---- views ---------------------------------------------------
+            RowLayout {
+              id: viewRow
+              Layout.fillWidth: true
+              Layout.fillHeight: true
+              spacing: Style.space(6)
+
+              // List view (also the first column of columns and dual views).
+              ListView {
+                id: list
+                visible: root.view === "list" || root.view === "columns" || root.view === "dual"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: root.view === "columns" ? Style.space(170) : 0
+                model: root.listRows
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                spacing: 0
+
+                delegate: Rectangle {
+                  id: row
+                  required property var modelData
+                  required property int index
+                  readonly property bool active: index === root.cursor
+                  readonly property string path: root.rowPath(modelData)
+                  readonly property string tagCol: root.tagColor(path)
+                  width: list.width
+                  height: root.rowHeight
+                  radius: Style.space(4)
+                  color: root.dropRow === index && root.dragging ? Util.alpha(Commons.Color.accent, 0.38)
+                    : active ? Util.alpha(Commons.Color.accent, 0.22)
+                    : rowMouse.containsMouse ? Util.alpha(Commons.Color.foreground, 0.06) : "transparent"
+
+                  Rectangle {
+                    visible: row.active
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 2
+                    height: parent.height - 8
+                    radius: 1
+                    color: Commons.Color.accent
+                  }
+
+                  Text {
+                    id: rowIcon
+                    anchors.left: parent.left
+                    anchors.leftMargin: Style.space(8)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.iconForEntry(row.modelData)
+                    color: row.modelData.isDir ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.55)
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.caption
+                  }
+
+                  Text {
+                    id: rowTime
+                    visible: root.view !== "columns" && root.view !== "dual"
+                    anchors.right: parent.right
+                    anchors.rightMargin: Style.space(8)
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Style.space(98)
+                    horizontalAlignment: Text.AlignRight
+                    text: Browse.time(row.modelData.mtime)
+                    elide: Text.ElideRight
+                    color: Util.alpha(Commons.Color.popups.text, 0.42)
+                    font.family: Style.font.family
+                    font.pixelSize: Math.round(Style.font.caption * 0.88)
+                  }
+
+                  Text {
+                    id: rowSize
+                    visible: root.view !== "columns" && root.view !== "dual"
+                    anchors.right: rowTime.left
+                    anchors.rightMargin: Style.space(6)
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Style.space(46)
+                    horizontalAlignment: Text.AlignRight
+                    text: row.modelData.isDir ? "" : Browse.size(row.modelData.size)
+                    color: Util.alpha(Commons.Color.popups.text, 0.5)
+                    font.family: Style.font.family
+                    font.pixelSize: Math.round(Style.font.caption * 0.88)
+                  }
+
+                  Rectangle {
+                    visible: row.tagCol !== ""
+                    anchors.right: rowSize.left
+                    anchors.rightMargin: Style.space(4)
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 6
+                    height: 6
+                    radius: 3
+                    color: row.tagCol
+                  }
+
+                  Text {
+                    anchors.left: rowIcon.right
+                    anchors.leftMargin: Style.space(7)
+                    anchors.right: (root.view === "columns" || root.view === "dual") ? parent.right : rowSize.left
+                    anchors.rightMargin: (root.view === "columns" || root.view === "dual") ? Style.space(4) : Style.space(14)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: row.modelData.name
+                    elide: Text.ElideRight
+                    color: row.modelData.hidden ? Util.alpha(Commons.Color.popups.text, 0.45) : Commons.Color.popups.text
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.caption
+                  }
+
+                  MouseArea {
+                    id: rowMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    property point pressPos: Qt.point(0, 0)
+                    onClicked: function (mouse) {
+                      root.cursor = index
+                      root.loadColumn2()
+                      root.showPreview()
+                      if (mouse.button === Qt.RightButton) root.openMenu()
+                    }
+                    onDoubleClicked: { root.cursor = index; root.activate() }
+                    onPressed: function (m) {
+                      if (m.button === Qt.RightButton) return
+                      root.cursor = index
+                      root.loadColumn2()
+                      root.showPreview()
+                      pressPos = Qt.point(m.x, m.y)
+                    }
+                    onPositionChanged: function (m) {
+                      if (!pressed) return
+                      if (!root.dragging) {
+                        if (Math.abs(m.x - pressPos.x) < 8 && Math.abs(m.y - pressPos.y) < 8) return
+                        root.startDrag(index)
+                      }
+                      var p = mapToItem(card, m.x, m.y)
+                      root.updateDrag(p.x, p.y)
+                    }
+                    onReleased: if (root.dragging) root.finishDrag()
+                    onCanceled: if (root.dragging) root.cancelDrag()
+                  }
+                }
+              }
+
+              // Columns view: the children of the selected folder.
+              ListView {
+                id: col2List
+                visible: root.view === "columns"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: visible ? Style.space(120) : 0
+                model: root.col2Rows
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+
+                delegate: Rectangle {
+                  required property var modelData
+                  width: col2List.width
+                  height: root.rowHeight
+                  radius: Style.space(4)
+                  color: col2Mouse.containsMouse ? Util.alpha(Commons.Color.foreground, 0.06) : "transparent"
+
+                  Text {
+                    id: col2Icon
+                    anchors.left: parent.left
+                    anchors.leftMargin: Style.space(6)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.iconForEntry(modelData)
+                    color: modelData.isDir ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.5)
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.caption
+                  }
+
+                  Text {
+                    anchors.left: col2Icon.right
+                    anchors.leftMargin: Style.space(6)
+                    anchors.right: parent.right
+                    anchors.rightMargin: Style.space(4)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: modelData.name
+                    elide: Text.ElideRight
+                    color: Util.alpha(Commons.Color.popups.text, 0.8)
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.caption
+                  }
+
+                  MouseArea {
+                    id: col2Mouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onDoubleClicked: {
+                      var p = Browse.join(root.col2Path, modelData.name)
+                      if (modelData.isDir) root.go(p)
+                      else root.openFile(p)
+                    }
+                  }
+                }
+              }
+
+              // Columns view: preview beside the columns.
+              Rectangle {
+                visible: root.view === "columns"
+                Layout.preferredWidth: visible ? Style.space(148) : 0
+                Layout.fillHeight: true
+                color: "transparent"
+                border.width: 1
+                border.color: Util.alpha(Commons.Color.popups.border, 0.35)
+                radius: Style.space(5)
+                clip: true
+
+                ColumnLayout {
+                  anchors.fill: parent
+                  anchors.margins: Style.space(6)
+                  spacing: Style.space(4)
+
+                  Item {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+
+                    Image {
+                      visible: root.previewKind === "image" && root.previewImage !== ""
+                      anchors.fill: parent
+                      source: root.previewImage
+                      asynchronous: true
+                      cache: false
+                      fillMode: Image.PreserveAspectFit
+                      onStatusChanged: if (status === Image.Error) root.previewKind = "failed"
+                    }
+
+                    Image {
+                      visible: root.previewKind === "video" && root.previewThumb !== ""
+                      anchors.fill: parent
+                      source: root.previewThumb
+                      asynchronous: true
+                      cache: false
+                      fillMode: Image.PreserveAspectFit
+                    }
+
+                    Flickable {
+                      visible: root.previewKind === "text"
+                      anchors.fill: parent
+                      clip: true
+                      contentWidth: width
+                      contentHeight: colText.height
+                      boundsBehavior: Flickable.StopAtBounds
+
+                      Text {
+                        id: colText
+                        width: parent.width
+                        text: root.previewText === "" ? "loading…" : root.previewText
+                        color: Util.alpha(Commons.Color.popups.text, 0.85)
+                        font.family: Style.font.family
+                        font.pixelSize: Math.round(Style.font.caption * 0.9)
+                        wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
+                      }
+                    }
+
+                    Column {
+                      visible: root.previewKind === "folder"
+                      anchors.centerIn: parent
+                      spacing: Style.space(4)
+                      width: parent.width
+
+                      Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: "\uf07b"
+                        color: Util.alpha(Commons.Color.accent, 0.7)
+                        font.family: Style.font.family
+                        font.pixelSize: Style.font.title * 2
+                      }
+                    }
+
+                    Text {
+                      visible: root.previewKind === "unknown" || root.previewKind === "video"
+                      anchors.centerIn: parent
+                      width: parent.width
+                      horizontalAlignment: Text.AlignHCenter
+                      wrapMode: Text.Wrap
+                      text: root.previewKind === "video"
+                        ? "video"
+                        : (root.previewMime !== "" ? root.previewMime : "No preview")
+                      color: Util.alpha(Commons.Color.popups.text, 0.45)
+                      font.family: Style.font.family
+                      font.pixelSize: Style.font.caption
+                    }
+
+                    Text {
+                      visible: root.previewKind === "" || root.previewKind === "failed"
+                      anchors.centerIn: parent
+                      width: parent.width
+                      horizontalAlignment: Text.AlignHCenter
+                      wrapMode: Text.Wrap
+                      text: root.previewKind === "failed" ? "Cannot preview this file" : "No preview"
+                      color: Util.alpha(Commons.Color.popups.text, 0.4)
+                      font.family: Style.font.family
+                      font.pixelSize: Style.font.caption
+                    }
+                  }
+
+                  Text {
+                    Layout.fillWidth: true
+                    text: root.current ? root.current.name : ""
+                    elide: Text.ElideMiddle
+                    color: Util.alpha(Commons.Color.popups.text, 0.85)
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.caption
+                    font.bold: true
+                  }
+
+                  Text {
+                    Layout.fillWidth: true
+                    text: root.factsLine(root.current)
+                    elide: Text.ElideRight
+                    color: Util.alpha(Commons.Color.popups.text, 0.42)
+                    font.family: Style.font.family
+                    font.pixelSize: Math.round(Style.font.caption * 0.85)
+                  }
+                }
+              }
+
+              // Dual pane: the second folder.
+              Rectangle {
+                visible: root.view === "dual"
+                Layout.preferredWidth: visible ? 1 : 0
+                Layout.fillHeight: true
+                color: Util.alpha(Commons.Color.popups.border, 0.45)
+              }
+
+              ListView {
+                id: list2
+                visible: root.view === "dual"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 0
+                model: root.pane2Rows
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+
+                delegate: Rectangle {
+                  id: row2
+                  required property var modelData
+                  required property int index
+                  readonly property bool active: index === root.pane2Cursor && root.activePane === "right"
+                  width: list2.width
+                  height: root.rowHeight
+                  radius: Style.space(4)
+                  color: active ? Util.alpha(Commons.Color.accent, 0.22)
+                    : row2Mouse.containsMouse ? Util.alpha(Commons.Color.foreground, 0.06) : "transparent"
+
+                  Rectangle {
+                    visible: row2.active
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 2
+                    height: parent.height - 8
+                    radius: 1
+                    color: Commons.Color.accent
+                  }
+
+                  Text {
+                    id: row2Icon
+                    anchors.left: parent.left
+                    anchors.leftMargin: Style.space(6)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.iconForEntry(row2.modelData)
+                    color: row2.modelData.isDir ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.55)
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.caption
+                  }
+
+                  Text {
+                    id: row2Size
+                    anchors.right: parent.right
+                    anchors.rightMargin: Style.space(6)
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Style.space(44)
+                    horizontalAlignment: Text.AlignRight
+                    text: row2.modelData.isDir ? "" : Browse.size(row2.modelData.size)
+                    color: Util.alpha(Commons.Color.popups.text, 0.5)
+                    font.family: Style.font.family
+                    font.pixelSize: Math.round(Style.font.caption * 0.88)
+                  }
+
+                  Text {
+                    anchors.left: row2Icon.right
+                    anchors.leftMargin: Style.space(6)
+                    anchors.right: row2Size.left
+                    anchors.rightMargin: Style.space(6)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: row2.modelData.name
+                    elide: Text.ElideRight
+                    color: row2.modelData.hidden ? Util.alpha(Commons.Color.popups.text, 0.45) : Commons.Color.popups.text
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.caption
+                  }
+
+                  MouseArea {
+                    id: row2Mouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: {
+                      root.activePane = "right"
+                      root.pane2Cursor = index
+                    }
+                    onDoubleClicked: { root.pane2Cursor = index; root.activatePane2() }
+                  }
+                }
+              }
+
+              // Grid view: thumbnails with the name below.
+              GridView {
+                id: grid
+                visible: root.view === "grid"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                model: root.listRows
+                clip: true
+                cellWidth: Math.max(Style.space(70), Math.floor(width / 4))
+                cellHeight: cellWidth + Style.space(24)
+                boundsBehavior: Flickable.StopAtBounds
+
+                delegate: Item {
+                  id: cell
+                  required property var modelData
+                  required property int index
+                  readonly property bool active: index === root.cursor
+                  readonly property string path: root.rowPath(modelData)
+                  readonly property string tagCol: root.tagColor(path)
+                  width: grid.cellWidth
+                  height: grid.cellHeight
+
+                  Rectangle {
+                    id: tile
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.leftMargin: Style.space(5)
+                    anchors.rightMargin: Style.space(5)
+                    anchors.topMargin: Style.space(4)
+                    height: width
+                    radius: Style.space(5)
+                    color: Util.alpha(Commons.Color.background, 0.5)
+                    border.width: cell.active ? Math.max(1, Style.space(1)) : 1
+                    border.color: cell.active ? Commons.Color.accent : Util.alpha(Commons.Color.popups.border, 0.3)
+                    clip: true
+
+                    Image {
+                      visible: Browse.kindOf(cell.modelData.name) === "image" && !cell.modelData.isDir
+                      anchors.fill: parent
+                      anchors.margins: 2
+                      source: visible ? "file://" + encodeURI(root.rowPath(cell.modelData)) : ""
+                      asynchronous: true
+                      cache: false
+                      sourceSize.width: 160
+                      sourceSize.height: 160
+                      fillMode: Image.PreserveAspectCrop
+                    }
+
+                    Text {
+                      visible: !(Browse.kindOf(cell.modelData.name) === "image" && !cell.modelData.isDir)
+                      anchors.centerIn: parent
+                      text: root.iconForEntry(cell.modelData)
+                      color: cell.modelData.isDir ? Util.alpha(Commons.Color.accent, 0.85) : Util.alpha(Commons.Color.popups.text, 0.5)
+                      font.family: Style.font.family
+                      font.pixelSize: Math.round(Style.font.title * 1.6)
+                    }
+
+                    Rectangle {
+                      visible: cell.tagCol !== ""
+                      anchors.right: parent.right
+                      anchors.top: parent.top
+                      anchors.margins: Style.space(4)
+                      width: 7
+                      height: 7
+                      radius: 3.5
+                      color: cell.tagCol
+                    }
+
+                    MouseArea {
+                      anchors.fill: parent
+                      hoverEnabled: true
+                      onClicked: function (mouse) {
+                        root.cursor = index
+                        root.showPreview()
+                        if (mouse.button === Qt.RightButton) root.openMenu()
+                      }
+                      onDoubleClicked: { root.cursor = index; root.activate() }
+                    }
+                  }
+
+                  Text {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.leftMargin: Style.space(3)
+                    anchors.rightMargin: Style.space(3)
+                    anchors.bottomMargin: Style.space(2)
+                    horizontalAlignment: Text.AlignHCenter
+                    text: cell.modelData.name
+                    elide: Text.ElideMiddle
+                    color: cell.active ? Commons.Color.popups.text : Util.alpha(Commons.Color.popups.text, 0.7)
+                    font.family: Style.font.family
+                    font.pixelSize: Math.round(Style.font.caption * 0.9)
+                  }
+                }
+              }
+            }
+          }
+
+          // ---- search view ---------------------------------------------
+          ColumnLayout {
+            visible: root.searchOpen
+            anchors.fill: parent
+            spacing: Style.space(4)
+
+            Rectangle {
+              Layout.fillWidth: true
+              Layout.preferredHeight: Style.space(28)
+              radius: Style.space(5)
+              color: Util.alpha(Commons.Color.background, 0.85)
+              border.width: 1
+              border.color: Util.alpha(Commons.Color.accent, 0.6)
+
+              Text {
+                anchors.left: parent.left
+                anchors.leftMargin: Style.space(8)
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.searchMode === "content" ? "\uf002  inside files" : "\uf002"
+                color: Commons.Color.accent
+                font.family: Style.font.family
+                font.pixelSize: Style.font.caption
+              }
+
+              TextInput {
+                id: searchInput
+                anchors.left: parent.left
+                anchors.leftMargin: Style.space(30)
+                anchors.right: parent.right
+                anchors.rightMargin: Style.space(8)
+                anchors.verticalCenter: parent.verticalCenter
+                clip: true
+                color: Commons.Color.popups.text
+                selectionColor: Util.alpha(Commons.Color.accent, 0.35)
+                font.family: Style.font.family
+                font.pixelSize: Style.font.body
+                onTextChanged: {
+                  if (!root.searchOpen) return
+                  root.searchQuery = text
+                  searchTimer.restart()
+                }
+                onAccepted: root.activateSearch()
+                Keys.onPressed: function (event) {
+                  if (event.key === Qt.Key_Escape) {
+                    root.closeSearch()
+                    event.accepted = true
+                  } else if (event.key === Qt.Key_Down) {
+                    root.moveSearch(1)
+                    event.accepted = true
+                  } else if (event.key === Qt.Key_Up) {
+                    root.moveSearch(-1)
+                    event.accepted = true
+                  }
+                }
+
+                Text {
+                  visible: searchInput.text === ""
+                  anchors.verticalCenter: parent.verticalCenter
+                  text: root.searchMode === "content"
+                    ? "Search inside the files here…"
+                    : "Search names under this folder, or tag:red…"
+                  color: Util.alpha(Commons.Color.popups.text, 0.35)
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.body
+                }
+              }
+            }
+
+            ListView {
+              id: searchList
+              Layout.fillWidth: true
+              Layout.fillHeight: true
+              model: root.searchRows
+              clip: true
+              boundsBehavior: Flickable.StopAtBounds
+
+              delegate: Rectangle {
+                required property var modelData
+                required property int index
+                readonly property bool active: index === root.searchCursor
+                width: searchList.width
+                height: root.rowHeight
+                radius: Style.space(4)
+                color: active ? Util.alpha(Commons.Color.accent, 0.22)
+                  : searchMouse.containsMouse ? Util.alpha(Commons.Color.foreground, 0.06) : "transparent"
+
+                Text {
+                  id: searchIcon
+                  anchors.left: parent.left
+                  anchors.leftMargin: Style.space(8)
+                  anchors.verticalCenter: parent.verticalCenter
+                  text: root.iconForEntry(modelData)
+                  color: modelData.isDir ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.55)
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.caption
+                }
+
+                Text {
+                  id: searchName
+                  anchors.left: searchIcon.right
+                  anchors.leftMargin: Style.space(7)
+                  anchors.right: searchPath.left
+                  anchors.rightMargin: Style.space(8)
+                  anchors.verticalCenter: parent.verticalCenter
+                  text: modelData.name
+                  elide: Text.ElideRight
+                  color: Commons.Color.popups.text
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.caption
+                }
+
+                Text {
+                  id: searchPath
+                  anchors.right: parent.right
+                  anchors.rightMargin: Style.space(8)
+                  anchors.verticalCenter: parent.verticalCenter
+                  width: Math.min(Style.space(220), implicitWidth)
+                  horizontalAlignment: Text.AlignRight
+                  text: modelData.relPath === modelData.name ? "" : modelData.relPath
+                  elide: Text.ElideMiddle
+                  color: Util.alpha(Commons.Color.popups.text, 0.4)
+                  font.family: Style.font.family
+                  font.pixelSize: Math.round(Style.font.caption * 0.85)
+                }
+
+                MouseArea {
+                  id: searchMouse
+                  anchors.fill: parent
+                  hoverEnabled: true
+                  onClicked: { root.searchCursor = index; root.activateSearch() }
+                }
+              }
+            }
+          }
+
+          // ---- terminal pane -------------------------------------------
+          Rectangle {
+            id: termPane
+            visible: root.terminalMode && !root.searchOpen
+            anchors.fill: parent
+            color: Util.alpha(Commons.Color.background, 0.55)
+            radius: Style.space(6)
             border.width: 1
             border.color: Util.alpha(Commons.Color.popups.border, 0.5)
             clip: true
 
-            Text {
-              id: previewTitle
+            ColumnLayout {
+              anchors.fill: parent
+              anchors.margins: Style.space(8)
+              spacing: Style.space(4)
+
+              Flickable {
+                id: termFlick
+                visible: !root.kwiReady
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                contentWidth: width
+                contentHeight: termArea.paintedHeight
+                boundsBehavior: Flickable.StopAtBounds
+
+                TextEdit {
+                  id: termArea
+                  width: termFlick.width
+                  text: root.activeSession() ? root.activeSession().text : ""
+                  readOnly: true
+                  selectByMouse: true
+                  wrapMode: TextEdit.WrapAnywhere
+                  textFormat: TextEdit.PlainText
+                  color: Util.alpha(Commons.Color.popups.text, 0.85)
+                  selectionColor: Util.alpha(Commons.Color.accent, 0.35)
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.caption
+                }
+
+                onContentHeightChanged: contentY = Math.max(0, contentHeight - height)
+              }
+
+              // The real terminal, in its own file: if the Kwi module is
+              // missing, only this loader fails and the text view stays.
+              Loader {
+                id: kwiLoader
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: root.kwiReady
+                active: true
+                asynchronous: false
+                source: "KwiTerminal.qml"
+                onStatusChanged: if (status === Loader.Ready) root.showTermSession()
+              }
+            }
+          }
+
+          // ---- quick look ----------------------------------------------
+          Rectangle {
+            visible: root.quickLook
+            anchors.fill: parent
+            z: 5
+            radius: Style.space(6)
+            color: Util.alpha(Commons.Color.background, 0.97)
+            border.width: 1
+            border.color: Util.alpha(Commons.Color.accent, 0.4)
+            clip: true
+
+            ColumnLayout {
+              anchors.fill: parent
+              anchors.margins: Style.space(12)
+              spacing: Style.space(6)
+
+              RowLayout {
+                Layout.fillWidth: true
+                spacing: Style.space(8)
+
+                Text {
+                  Layout.fillWidth: true
+                  text: root.current ? root.current.name : "Quick Look"
+                  elide: Text.ElideMiddle
+                  color: Commons.Color.popups.text
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.subtitle
+                  font.bold: true
+                }
+
+                Text {
+                  text: root.factsLine(root.current)
+                  color: Util.alpha(Commons.Color.popups.text, 0.45)
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.caption
+                }
+
+                Text {
+                  text: "esc"
+                  color: Util.alpha(Commons.Color.popups.text, 0.35)
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.caption
+                }
+              }
+
+              Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 1
+                color: Util.alpha(Commons.Color.popups.border, 0.4)
+              }
+
+              Item {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+
+                Image {
+                  visible: root.previewKind === "image" && root.previewImage !== ""
+                  anchors.fill: parent
+                  source: root.previewImage
+                  asynchronous: true
+                  cache: false
+                  fillMode: Image.PreserveAspectFit
+                  onStatusChanged: if (status === Image.Error) root.previewKind = "failed"
+                }
+
+                Image {
+                  visible: root.previewKind === "video" && root.previewThumb !== ""
+                  anchors.fill: parent
+                  source: root.previewThumb
+                  asynchronous: true
+                  cache: false
+                  fillMode: Image.PreserveAspectFit
+                }
+
+                Flickable {
+                  visible: root.previewKind === "text"
+                  anchors.fill: parent
+                  clip: true
+                  contentWidth: width
+                  contentHeight: quickText.height
+                  boundsBehavior: Flickable.StopAtBounds
+
+                  Text {
+                    id: quickText
+                    width: parent.width
+                    text: root.previewText === "" ? "loading…" : root.previewText
+                    color: Util.alpha(Commons.Color.popups.text, 0.9)
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.body
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                  }
+                }
+
+                Column {
+                  visible: root.previewKind === "folder"
+                  anchors.centerIn: parent
+                  spacing: Style.space(8)
+
+                  Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: "\uf07b"
+                    color: Util.alpha(Commons.Color.accent, 0.75)
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.title * 3
+                  }
+
+                  Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: root.current ? root.current.name : ""
+                    color: Util.alpha(Commons.Color.popups.text, 0.6)
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.body
+                  }
+                }
+
+                Text {
+                  visible: root.previewKind === "unknown" || root.previewKind === "video"
+                  anchors.centerIn: parent
+                  width: parent.width
+                  horizontalAlignment: Text.AlignHCenter
+                  wrapMode: Text.Wrap
+                  text: root.previewKind === "video"
+                    ? "video"
+                    : (root.previewMime !== "" ? root.previewMime : "No preview")
+                  color: Util.alpha(Commons.Color.popups.text, 0.5)
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.body
+                }
+
+                Text {
+                  visible: root.previewKind === "" || root.previewKind === "failed"
+                  anchors.centerIn: parent
+                  width: parent.width
+                  horizontalAlignment: Text.AlignHCenter
+                  wrapMode: Text.Wrap
+                  text: root.previewKind === "failed" ? "Cannot preview this file" : "No preview"
+                  color: Util.alpha(Commons.Color.popups.text, 0.45)
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.body
+                }
+              }
+            }
+          }
+
+          // ---- context menu --------------------------------------------
+          Rectangle {
+            visible: root.menuOpen
+            z: 6
+            anchors.right: parent.right
+            anchors.rightMargin: Style.space(4)
+            anchors.top: parent.top
+            anchors.topMargin: Style.space(4)
+            width: Style.space(190)
+            height: menuColumn.height + Style.space(10)
+            radius: Style.space(6)
+            color: Util.alpha(Commons.Color.background, 0.98)
+            border.width: 1
+            border.color: Util.alpha(Commons.Color.popups.border, 0.7)
+
+            Column {
+              id: menuColumn
               anchors.left: parent.left
               anchors.right: parent.right
               anchors.top: parent.top
-              anchors.margins: Style.space(8)
-              text: root.current ? root.current.name : "Preview"
-              elide: Text.ElideMiddle
-              color: Util.alpha(Commons.Color.popups.text, 0.85)
-              font.family: Style.font.family
-              font.pixelSize: Style.font.caption
-              font.bold: true
-            }
+              anchors.topMargin: Style.space(5)
 
-            Text {
-              anchors.left: parent.left
-              anchors.right: parent.right
-              anchors.top: previewTitle.bottom
-              anchors.leftMargin: Style.space(8)
-              anchors.rightMargin: Style.space(8)
-              anchors.topMargin: Style.space(2)
-              text: root.current
-                ? (root.current.isDir ? "folder" : Browse.size(root.current.size) + " · " + Browse.time(root.current.mtime))
-                : ""
-              elide: Text.ElideRight
-              color: Util.alpha(Commons.Color.popups.text, 0.42)
-              font.family: Style.font.family
-              font.pixelSize: Style.font.caption
-            }
+              Repeater {
+                model: root.menuItems
 
-            Item {
-              id: preview
+                Rectangle {
+                  required property var modelData
+                  required property int index
+                  width: menuColumn.width
+                  height: Style.space(22)
+                  color: index === root.menuCursor ? Util.alpha(Commons.Color.accent, 0.22) : "transparent"
+
+                  Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: Style.space(10)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: modelData.label
+                    color: Commons.Color.popups.text
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.caption
+                  }
+
+                  Text {
+                    anchors.right: parent.right
+                    anchors.rightMargin: Style.space(8)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: modelData.key
+                    color: Util.alpha(Commons.Color.popups.text, 0.4)
+                    font.family: Style.font.family
+                    font.pixelSize: Math.round(Style.font.caption * 0.85)
+                  }
+
+                  MouseArea {
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onEntered: root.menuCursor = index
+                    onClicked: root.runMenu(index)
+                  }
+                }
+              }
+            }
+          }
+
+          // ---- key sheet -----------------------------------------------
+          Rectangle {
+            visible: root.keySheet
+            z: 7
+            anchors.fill: parent
+            radius: Style.space(6)
+            color: Util.alpha(Commons.Color.background, 0.98)
+            border.width: 1
+            border.color: Util.alpha(Commons.Color.accent, 0.4)
+            clip: true
+
+            ColumnLayout {
               anchors.fill: parent
-              anchors.margins: Style.space(8)
-              anchors.topMargin: Style.space(46)
-
-              property string kind: ""
-              property string imageSource: ""
-              property string thumbPath: ""
-              property string text: ""
+              anchors.margins: Style.space(12)
+              spacing: Style.space(6)
 
               Text {
-                visible: preview.kind === "" || preview.kind === "failed"
-                anchors.centerIn: parent
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                text: preview.kind === "failed" ? "Cannot preview this file" : "No preview"
-                color: Util.alpha(Commons.Color.popups.text, 0.4)
+                text: "Keys"
+                color: Commons.Color.popups.text
                 font.family: Style.font.family
-                font.pixelSize: Style.font.caption
+                font.pixelSize: Style.font.subtitle
+                font.bold: true
               }
 
-              Image {
-                visible: preview.kind === "image" && preview.imageSource !== ""
-                anchors.fill: parent
-                source: preview.imageSource
-                asynchronous: true
-                cache: false
-                fillMode: Image.PreserveAspectFit
-                onStatusChanged: if (status === Image.Error && preview.kind === "image") preview.kind = "failed"
-              }
+              Flickable {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                contentWidth: width
+                contentHeight: keysGrid.height
+                boundsBehavior: Flickable.StopAtBounds
 
-              Image {
-                visible: preview.kind === "video" && preview.thumbPath !== ""
-                anchors.fill: parent
-                source: preview.thumbPath
-                asynchronous: true
-                cache: false
-                fillMode: Image.PreserveAspectFit
-                onStatusChanged: if (status === Image.Error && preview.kind === "video") preview.kind = "failed"
+                Column {
+                  id: keysGrid
+                  width: parent.width
+                  spacing: Style.space(3)
+
+                  Repeater {
+                    model: root.keyHelp
+
+                    RowLayout {
+                      required property var modelData
+                      width: keysGrid.width
+                      spacing: Style.space(10)
+
+                      Text {
+                        Layout.fillWidth: true
+                        text: modelData.a
+                        elide: Text.ElideRight
+                        color: Util.alpha(Commons.Color.popups.text, 0.75)
+                        font.family: Style.font.family
+                        font.pixelSize: Style.font.caption
+                      }
+
+                      Text {
+                        text: modelData.k
+                        color: Commons.Color.accent
+                        font.family: Style.font.family
+                        font.pixelSize: Style.font.caption
+                      }
+                    }
+                  }
+                }
               }
 
               Text {
-                visible: preview.kind === "video" && preview.thumbPath === ""
-                anchors.centerIn: parent
-                text: "video"
+                Layout.alignment: Qt.AlignRight
+                text: "esc or ? closes"
                 color: Util.alpha(Commons.Color.popups.text, 0.35)
                 font.family: Style.font.family
                 font.pixelSize: Style.font.caption
               }
-
-              Flickable {
-                visible: preview.kind === "text" || preview.kind === "unknown"
-                anchors.fill: parent
-                clip: true
-                contentHeight: previewText.height
-                Text {
-                  id: previewText
-                  width: parent.width
-                  text: preview.kind === "text"
-                    ? (preview.text === "" ? "loading…" : preview.text)
-                    : preview.text
-                  color: Util.alpha(Commons.Color.popups.text, 0.85)
-                  font.family: Style.font.family
-                  font.pixelSize: Style.font.caption
-                  wrapMode: Text.Wrap
-                  textFormat: Text.PlainText
-                }
-              }
-
-              Column {
-                visible: preview.kind === "folder"
-                anchors.centerIn: parent
-                spacing: Style.space(6)
-                width: parent.width
-
-                Text {
-                  anchors.horizontalCenter: parent.horizontalCenter
-                  text: "\uf07b"
-                  color: Util.alpha(Commons.Color.accent, 0.7)
-                  font.family: Style.font.family
-                  font.pixelSize: Style.font.title * 2
-                }
-
-                Text {
-                  width: parent.width
-                  horizontalAlignment: Text.AlignHCenter
-                  wrapMode: Text.Wrap
-                  text: root.current ? root.current.name : "folder"
-                  color: Util.alpha(Commons.Color.popups.text, 0.55)
-                  font.family: Style.font.family
-                  font.pixelSize: Style.font.caption
-                }
-              }
-            }
-          }
-        }
-
-        // The terminal body. Its tab makes it active, and then it takes the
-        // whole area below the tab strip; the prompt bar is its input line.
-        Rectangle {
-          id: termPane
-          visible: root.terminalMode
-          Layout.fillWidth: true
-          Layout.fillHeight: true
-          color: Util.alpha(Commons.Color.background, 0.55)
-          radius: Style.space(8)
-          border.width: 1
-          border.color: Util.alpha(Commons.Color.popups.border, 0.5)
-          clip: true
-
-          ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: Style.space(10)
-            spacing: Style.space(6)
-
-            Flickable {
-              id: termFlick
-              visible: !root.kwiReady
-              Layout.fillWidth: true
-              Layout.fillHeight: true
-              clip: true
-              contentWidth: width
-              contentHeight: termArea.paintedHeight
-              boundsBehavior: Flickable.StopAtBounds
-
-              TextEdit {
-                id: termArea
-                width: termFlick.width
-                text: root.activeSession() ? root.activeSession().text : ""
-                readOnly: true
-                selectByMouse: true
-                wrapMode: TextEdit.WrapAnywhere
-                textFormat: TextEdit.PlainText
-                color: Util.alpha(Commons.Color.popups.text, 0.85)
-                selectionColor: Util.alpha(Commons.Color.accent, 0.35)
-                font.family: Style.font.family
-                font.pixelSize: Style.font.caption
-              }
-
-              onContentHeightChanged: contentY = Math.max(0, contentHeight - height)
-            }
-
-            // The real terminal, in its own file: if the Kwi module is missing,
-            // only this loader fails and the text view above stays.
-            Loader {
-              id: kwiLoader
-              Layout.fillWidth: true
-              Layout.fillHeight: true
-              visible: root.kwiReady
-              active: true
-              asynchronous: false
-              source: "KwiTerminal.qml"
-              onStatusChanged: if (status === Loader.Ready) root.showTermSession()
-            }
-          }
-        }
-
-        Rectangle {
-          Layout.fillWidth: true
-          Layout.preferredHeight: 1
-          color: Util.alpha(Commons.Color.popups.border, 0.6)
-        }
-
-        RowLayout {
-          Layout.fillWidth: true
-          spacing: Style.space(6)
-
-          Text {
-            text: "\uf07c"
-            color: Util.alpha(Commons.Color.accent, 0.75)
-            font.family: Style.font.family
-            font.pixelSize: Style.font.caption
-          }
-
-          TextInput {
-            id: pathText
-            Layout.fillWidth: true
-            text: root.currentPath
-            readOnly: root.inputMode !== "path"
-            clip: true
-            selectByMouse: root.inputMode === "path"
-            color: root.inputMode === "path" ? Commons.Color.popups.text : Util.alpha(Commons.Color.popups.text, 0.6)
-            selectionColor: Util.alpha(Commons.Color.accent, 0.35)
-            font.family: Style.font.family
-            font.pixelSize: Style.font.caption
-            verticalAlignment: TextInput.AlignVCenter
-            onAccepted: root.submitPath()
-            Keys.onEscapePressed: root.endInput()
-
-            MouseArea {
-              anchors.fill: parent
-              enabled: root.inputMode !== "path"
-              hoverEnabled: true
-              cursorShape: Qt.IBeamCursor
-              onClicked: root.startPathEdit()
             }
           }
 
-          Text {
-            visible: root.freeSpace !== ""
-            text: root.freeSpace + " free"
-            color: Util.alpha(Commons.Color.popups.text, 0.45)
-            font.family: Style.font.family
-            font.pixelSize: Style.font.caption
-          }
-        }
-
-        Text {
-          Layout.fillWidth: true
-          text: root.dragging
-            ? (root.dropHint !== "" ? root.dropHint : "drop on a folder or a place")
-            : root.status !== "" ? root.status + (root.journalHint() !== "" ? " · " + root.journalHint() : "")
-            : root.cappedFrom > root.listRows.length ? "showing " + root.listRows.length + " of " + root.cappedFrom + " · type / to narrow"
-            : root.terminalMode && root.kwiReady ? "type in the shell · ^⌥t back to files · ^q close"
-            : root.terminalMode ? "enter runs · up/down history · ^c stops · esc back to files"
-            : root.journalHint() !== "" ? root.journalHint()
-            : "j/k move · space pick · shift+↑↓ · ^l path · ⌥←→ history · del trash · ^⌥a agent"
-          elide: Text.ElideRight
-          color: root.dragging || root.status !== "" ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.4)
-          font.family: Style.font.family
-          font.pixelSize: Style.font.caption
-        }
-
-        Rectangle {
-          id: promptBar
-          Layout.fillWidth: true
-          Layout.preferredHeight: promptVisible ? Style.space(32) : 0
-          visible: promptVisible
-          color: Util.alpha(Commons.Color.accent, 0.1)
-          radius: Style.space(6)
-          border.width: Math.max(1, Style.space(1))
-          border.color: Commons.Color.accent
-
-          TextInput {
-            id: prompt
-            anchors.fill: parent
-            anchors.leftMargin: Style.space(8)
-            verticalAlignment: TextInput.AlignVCenter
-            color: Commons.Color.popups.text
-            font.family: Style.font.family
-            font.pixelSize: Style.font.body
-            selectByMouse: true
-            onTextChanged: {
-              if (root.inputMode === "filter") {
-                root.query = text
-                filterTimer.restart()
-              }
-            }
-            onAccepted: root.submitInput()
-            Keys.onEscapePressed: root.cancelInput()
-            Keys.onUpPressed: if (root.terminalMode) root.termHistoryStep(1)
-            Keys.onDownPressed: if (root.terminalMode) root.termHistoryStep(-1)
-            Keys.onPressed: function (event) {
-              if (root.terminalMode && (event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_C) {
-                root.termInterrupt()
-                event.accepted = true
-              }
-            }
-          }
-
-          Text {
-            visible: prompt.text === ""
-            anchors.left: parent.left
-            anchors.leftMargin: Style.space(8)
-            anchors.verticalCenter: parent.verticalCenter
-            text: root.terminalMode ? "run a command, enter runs it"
-              : root.inputMode === "rename" ? "new name, enter to rename"
-              : root.inputMode === "mkdir" ? "folder name, enter to create"
-              : root.inputMode === "content" ? "search content with rg"
-              : root.inputMode === "deep" ? "search names in subfolders"
-              : root.inputMode === "confirm" ? "overwrite? type y or n"
-              : "filter by name"
-            color: Util.alpha(Commons.Color.popups.text, 0.4)
-            font.family: Style.font.family
-            font.pixelSize: Style.font.body
-          }
-        }
-      }
-
-      // The file that is being dragged, drawn under the pointer.
-      Rectangle {
-        visible: root.dragging
-        enabled: false
-        x: Math.max(Style.space(4), Math.min(card.width - width - Style.space(4), root.dragX + Style.space(14)))
-        y: Math.max(Style.space(4), Math.min(card.height - height - Style.space(4), root.dragY + Style.space(14)))
-        width: Math.min(Style.space(220), dragChipText.implicitWidth + Style.space(18)) + Style.space(12)
-        height: Style.space(26)
-        radius: Style.space(4)
-        color: Util.alpha(Commons.Color.accent, 0.9)
-
-        Text {
-          id: dragChipText
-          anchors.left: parent.left
-          anchors.leftMargin: Style.space(6)
-          anchors.verticalCenter: parent.verticalCenter
-          width: Math.min(implicitWidth, parent.width - Style.space(12))
-          text: root.dragName
-          elide: Text.ElideMiddle
-          color: Commons.Color.background
-          font.family: Style.font.family
-          font.pixelSize: Style.font.caption
-        }
-      }
-
-    }
-
-        // open-with chooser
-        Column {
-          visible: root.inputMode === "openwith" && root.openWith.length > 0
-          anchors.right: parent.right
-          anchors.bottom: parent.bottom
-          anchors.margins: Style.space(14)
-          width: Math.min(Style.space(260), parent.width - Style.space(28))
-          spacing: Style.space(2)
-          Repeater {
-            model: root.openWith
-            Rectangle {
-              required property var modelData
-              required property int index
-              width: parent.width
-              height: Style.space(26)
-              radius: Style.space(4)
-              color: index === root.openWithCursor ? Util.alpha(Commons.Color.accent, 0.3) : Util.alpha(Commons.Color.background, 0.95)
-              Text {
-                anchors.fill: parent
-                anchors.leftMargin: Style.space(8)
-                verticalAlignment: Text.AlignVCenter
-                text: modelData.name
-                elide: Text.ElideRight
-                color: Commons.Color.popups.text
-                font.family: Style.font.family
-                font.pixelSize: Style.font.caption
-              }
-              MouseArea {
-                anchors.fill: parent
-                onClicked: { root.openWithCursor = index; root.launchOpenWith() }
-              }
-            }
-          }
-        }
-
-  
-      // A scratchpad over the panel: text you keep for pasting elsewhere.
-      Rectangle {
-        id: notesPanel
-        visible: root.notesOpen
-        anchors.fill: parent
-        anchors.margins: Style.space(10)
-        anchors.topMargin: Style.space(46)
-        radius: Style.space(8)
-        // Solid, so the listing behind never shows through the notes.
-        color: Commons.Color.background
-        border.width: 1
-        border.color: Util.alpha(Commons.Color.accent, 0.55)
-        z: 60
-
-        RowLayout {
-          id: notesHead
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.top: parent.top
-          anchors.margins: Style.space(10)
-          height: Style.space(22)
-          spacing: Style.space(8)
-
-          Text {
-            text: "Notes"
-            color: Commons.Color.popups.text
-            font.family: Style.font.family
-            font.pixelSize: Style.font.body
-            font.bold: true
-          }
-
-          Text {
-            Layout.fillWidth: true
-            text: root.notesNote !== "" ? root.notesNote : "^enter copies all · esc closes · saved as you type"
-            elide: Text.ElideRight
-            color: Util.alpha(Commons.Color.popups.text, 0.45)
-            font.family: Style.font.family
-            font.pixelSize: Style.font.caption
-          }
-
+          // ---- drag chip -----------------------------------------------
           Rectangle {
-            Layout.preferredHeight: Style.space(22)
-            Layout.preferredWidth: copyAllLabel.implicitWidth + Style.space(16)
-            radius: Style.space(5)
-            color: copyAllMouse.containsMouse ? Util.alpha(Commons.Color.accent, 0.28) : Util.alpha(Commons.Color.accent, 0.14)
+            visible: root.dragging
+            z: 12
+            x: root.dragX + Style.space(10)
+            y: root.dragY + Style.space(8)
+            width: dragChipText.implicitWidth + Style.space(16)
+            height: Style.space(22)
+            radius: Style.space(4)
+            color: Util.alpha(Commons.Color.accent, 0.3)
+            border.width: 1
+            border.color: Commons.Color.accent
 
             Text {
-              id: copyAllLabel
+              id: dragChipText
               anchors.centerIn: parent
-              text: "copy all"
-              color: Commons.Color.accent
+              text: root.dragName + (root.dropHint !== "" ? "  →  " + root.dropHint : "")
+              color: Commons.Color.popups.text
               font.family: Style.font.family
               font.pixelSize: Style.font.caption
             }
-
-            MouseArea {
-              id: copyAllMouse
-              anchors.fill: parent
-              hoverEnabled: true
-              onClicked: root.copyNotes()
-            }
           }
         }
 
-        Flickable {
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.top: notesHead.bottom
-          anchors.bottom: parent.bottom
-          anchors.leftMargin: Style.space(10)
-          anchors.rightMargin: Style.space(10)
-          anchors.topMargin: Style.space(6)
-          anchors.bottomMargin: Style.space(10)
-          clip: true
-          contentWidth: width
-          contentHeight: Math.max(height, notesEdit.contentHeight)
-          boundsBehavior: Flickable.StopAtBounds
+        // ---- status bar --------------------------------------------------
+        RowLayout {
+          Layout.fillWidth: true
+          Layout.fillHeight: false
+          Layout.preferredHeight: Style.space(18)
+          implicitHeight: Style.space(18)
+          spacing: Style.space(8)
 
           Text {
-            visible: notesEdit.text === ""
-            text: "Keep a line or a whole block here. Select and copy, or press ^enter."
-            color: Util.alpha(Commons.Color.popups.text, 0.35)
+            text: root.pickedCount > 0
+              ? String(root.pickedCount) + " picked"
+              : String(root.listRows.length) + (root.listRows.length === 1 ? " item" : " items")
+            color: Util.alpha(Commons.Color.popups.text, 0.45)
+            font.family: Style.font.family
+            font.pixelSize: Math.round(Style.font.caption * 0.9)
+          }
+
+          Text {
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            text: root.status !== "" ? root.status : (root.query !== "" ? "filter: " + root.query : "")
+            elide: Text.ElideRight
+            color: Util.alpha(Commons.Color.popups.text, 0.62)
+            font.family: Style.font.family
+            font.pixelSize: Math.round(Style.font.caption * 0.9)
+          }
+
+          Text {
+            text: root.freeSpace !== "" ? root.freeSpace + " free" : ""
+            color: Util.alpha(Commons.Color.popups.text, 0.45)
+            font.family: Style.font.family
+            font.pixelSize: Math.round(Style.font.caption * 0.9)
+          }
+        }
+
+        // ---- prompt ------------------------------------------------------
+        Rectangle {
+          visible: root.promptVisible
+          Layout.fillWidth: true
+          Layout.fillHeight: false
+          Layout.preferredHeight: visible ? Style.space(28) : 0
+          implicitHeight: visible ? Style.space(28) : 0
+          radius: Style.space(5)
+          color: Util.alpha(Commons.Color.background, 0.85)
+          border.width: 1
+          border.color: Util.alpha(Commons.Color.accent, 0.55)
+
+          Text {
+            id: promptHint
+            anchors.left: parent.left
+            anchors.leftMargin: Style.space(8)
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.promptPrefix()
+            color: Commons.Color.accent
             font.family: Style.font.family
             font.pixelSize: Style.font.body
           }
 
-          TextEdit {
-            id: notesEdit
-            width: parent.width
-            textFormat: TextEdit.PlainText
-            wrapMode: TextEdit.WrapAtWordBoundaryOrAnywhere
-            selectByMouse: true
-            persistentSelection: true
+          TextInput {
+            id: prompt
+            anchors.left: promptHint.right
+            anchors.leftMargin: Style.space(6)
+            anchors.right: parent.right
+            anchors.rightMargin: Style.space(8)
+            anchors.verticalCenter: parent.verticalCenter
+            clip: true
             color: Commons.Color.popups.text
             selectionColor: Util.alpha(Commons.Color.accent, 0.35)
             font.family: Style.font.family
             font.pixelSize: Style.font.body
+
             onTextChanged: {
-              root.notesText = text
-              notesSaveTimer.restart()
+              if (root.inputMode === "filter") {
+                root.query = text
+                root.rebuild()
+              }
             }
+
             Keys.onPressed: function (event) {
-              if (event.key === Qt.Key_Escape) {
-                root.closeNotes()
+              if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                 event.accepted = true
-              } else if ((event.modifiers & Qt.ControlModifier) !== 0 && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
-                root.copyNotes()
+                if (root.terminalMode && !root.kwiReady) {
+                  var cmd = prompt.text
+                  prompt.text = ""
+                  root.termRun(cmd)
+                  prompt.forceActiveFocus()
+                } else root.submitInput()
+              } else if (event.key === Qt.Key_Escape) {
+                if (root.terminalMode && !root.kwiReady) root.closeTerminalTab()
+                else root.cancelInput()
+                event.accepted = true
+              } else if (root.terminalMode && !root.kwiReady && event.key === Qt.Key_Up) {
+                root.termHistoryStep(1)
+                event.accepted = true
+              } else if (root.terminalMode && !root.kwiReady && event.key === Qt.Key_Down) {
+                root.termHistoryStep(-1)
                 event.accepted = true
               }
             }
           }
         }
       }
+    }
   }
 
   ShellIpc {
@@ -3150,14 +3638,6 @@ Item {
       root.close()
       return "ok"
     }
-    function recent(): string {
-      root.open("{}")
-      root.enterRecent()
-      return "ok"
-    }
     function ping(): string { return "ok" }
-
-    // Test seam: drive the panel from the CLI so a change can be checked
-    // without the user's keyboard. Remove before the first release.
   }
 }

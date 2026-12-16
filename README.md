@@ -1,10 +1,11 @@
 # Vantage Explorer
 
-A floating file explorer panel for the Omarchy desktop. It browses folders and
-removable drives, previews files, moves them with the pointer, keeps your
-working folders one click away, and follows the active Omarchy theme.
+A file explorer panel for the Omarchy desktop, designed after
+[Flea](https://github.com/thisisgm/flea) (MIT): the same four views, a rail of
+places and devices, a path bar with breadcrumbs, Quick Look on `Space`, colour
+tags, ranked search and Vim keys, all inside a floating panel on your bar.
 
-![The Vantage Explorer panel open on a home folder](docs/screenshots/explorer.png)
+![Vantage Explorer in list view, with places on the left and file details on the right](docs/screenshots/explorer.png)
 
 It is a shell plugin of kind `panel`, with a `bar-widget` entry for its bar
 icon: QML inside `omarchy-shell`, no daemon, no second binary, no package of
@@ -17,86 +18,73 @@ and reserves no space: opening it never moves or resizes them.
 
 ## Features
 
-- **A panel, not an overlay.** A 560 by 560 box in the top right corner, on
-  top of your tiled windows. It reserves no space, so nothing behind it moves,
-  and it takes the keyboard only after you click it.
 - **One icon on the bar.** A folder icon toggles the panel. Place it with one
   command, move it like any other bar widget.
-- **Browse real folders and drives.** Home, Downloads, Pictures, Documents and
-  Projects, plus every drive mounted under `/run/media`.
-- **Preview in place.** Images, video posters through `ffmpegthumbnailer`,
-  text with a head read, and the MIME type for anything else.
-- **Type a path, walk back.** `Ctrl+L` turns the folder path in the footer into
-  an input: type an absolute path, `~/…`, or a name inside this folder, and
-  Return goes there. A typo leaves you where you were and says why.
-  `Alt+Left` and `Alt+Right` step back and forward through the folders you
-  visited; each tab keeps its own trail.
-- **Undo the last file action.** `Ctrl+Z` puts back a file you trashed, moved,
-  renamed or pasted. The panel keeps the last 20 actions in memory while it is
-  loaded, and the status line says what will come back: `Moved done · ^z undo
-  move a.txt`. An undo never overwrites: if the old name is taken again it
-  stops and says so.
-- **Pick several rows.** `Space` picks the row under the cursor and `Shift+↑`
-  or `Shift+↓` widens the range. The header shows how many are picked, and
-  copy, cut, trash and drag then act on all of them. `Esc` clears the picks.
-- **Drag to move.** Drag a row onto a folder row, a place, or a tab, and the
-  file moves there. An existing name stops the move; nothing is overwritten.
-- **Pins.** Keep files and folders at the top of the Places column. They
-  survive a shell restart and a plugin update.
-- **Recent view.** Everything opened in any app, plus what changed under your
-  home folder in the last week, newest first.
-- **Tabs.** Several folders open at once, each with its own cursor, and a
-  `Terminal` tab beside them. Every tab carries a `×`, or `Ctrl+W` closes the
-  one on screen; closing the last folder tab takes it back to home instead of
-  refusing. `+` opens the folder on screen in a new tab. Tabs shrink as they fill the strip and then scroll sideways;
-  the active tab scrolls into view, and the terminal and `+` buttons stay
-  pinned at the right edge.
-- **Remembers your place.** The folder and the tabs you had open come back
-  after you close the panel and after a shell restart. The session is
+- **Flea's layout.** A path bar with back and forward arrows and breadcrumbs
+  that you can click, a rail with Places (Home, Downloads, Documents, Music,
+  Pictures, Videos, Projects, Trash) and Devices (drives under `/run/media`),
+  the listing, and a status bar that shows the item count and the free space.
+- **Four views.** `Ctrl+1` list (name, size and modified time), `Ctrl+2`
+  columns (the folder, the children of the selected folder, and a preview
+  column with facts), `Ctrl+3` grid (thumbnails, four across), `Ctrl+4` dual
+  pane (two folders side by side, `Tab` switches pane).
+- **Quick Look.** `Space` opens a large preview of the selected file: images,
+  video posters through `ffmpegthumbnailer`, text with a head read, and the
+  MIME type for anything else. `Esc` or `Space` closes it.
+- **Vim keys.** `j` `k` move, `h` goes up, `l` opens, `y` `x` `p` copy, cut and
+  paste, `r` renames, `dd` trashes, `z` undoes, `T` then `1` to `7` tags.
+- **Tags.** Seven theme-coloured tags, shown as a dot on the row and searchable
+  with `tag:red`, `tag:blue` and so on in the filter or the name search. They
+  save to `~/.local/share/vantageexplorer/tags.json`.
+- **Search.** `f` or `Ctrl+F` searches names under the open folder and ranks
+  prefix matches first. `Ctrl+G` searches inside files with `rg`. `/` filters
+  the current listing as you type.
+- **Path bar.** `:` or `Ctrl+L` turns the bottom bar into a path input: an
+  absolute path, `~/…`, or a name inside this folder. A typo leaves you where
+  you were and says why. `Alt+Left` and `Alt+Right` walk back and forward.
+- **Tabs.** `t` opens the folder on screen in a new tab, `w` closes the tab,
+  `1` to `9` switch tabs, `Ctrl+Tab` goes to the next one. `+` in the path bar
+  does the same as `t`.
+- **File actions.** New folder (`Ctrl+Shift+N`), rename (`r` or `F2`), copy,
+  cut and paste (`y` `x` `p` or `Ctrl+C` `Ctrl+X` `Ctrl+V`), trash (`dd` or
+  `Delete`), and `z` or `Ctrl+Z` to undo the last trash, move, rename or paste.
+  Nothing is overwritten: a clash stops and says so.
+- **Pick several rows.** `v` picks the row under the cursor and `Shift+↑` or
+  `Shift+↓` widens the range. Copy, cut, trash and tags act on all of them.
+  `Esc` clears the picks.
+- **Drag to move.** Drag a row onto a folder row or a place in the rail, and
+  the file moves there. An existing name stops the move.
+- **Context menu.** `m` or a right click opens a menu: open, Quick Look, new
+  folder, rename, copy, cut, paste, copy path, tag, trash, terminal here.
+- **Key sheet.** `?` shows every key on one sheet.
+- **A terminal tab.** `Ctrl+T` adds a tab with a real shell in the folder on
+  screen: a pty, a full screen and colour, so `vim`, `htop` and an agent CLI
+  run inside the panel. `TERM` and `COLORTERM` are set. Each terminal tab keeps
+  its own shell while the plugin is loaded. `Ctrl+Alt+T` closes the terminal tab
+  and `Ctrl+Q` closes the panel, even while the shell has the keys. If the Kwi
+  module is missing, the tab keeps a plain text view and still runs commands.
+  `Ctrl+Shift+T` opens a separate terminal window in the folder instead.
+- **Remembers your place.** The tabs and the view you had open come back after
+  a shell restart. The session is
   `~/.local/share/vantageexplorer/session.json`.
-- **Find.** Filter the folder by name, or search its content with `rg`. A
-  folder with thousands of entries shows the first 2000 and says so in the
-  footer; type more to narrow it.
-- **File actions.** New folder, rename, copy, cut, paste, trash, and open with
-  a chosen app.
-- **Agent here.** `Ctrl+Alt+A` starts an agent CLI in the folder on screen, in
-  a terminal window: `codex`, `freebuff`, `opencode`, `claude`, `aider` or
-  `gemini`, whichever is installed. Type another name in the prompt to start
-  that one instead. An agent also runs inside the terminal tab, because that
-  tab is a real terminal: type `codex` or `claude` there and it starts in the
-  panel. `Ctrl+Alt+A` works from the terminal tab too, and it opens the agent
-  in a separate window.
-- **Terminal here, copy path.** One key each, and the terminal has an icon in
-  the header.
-- **A terminal tab per folder.** Opening the terminal adds a tab with its own
-  shell in the folder on screen; opening it again in that folder selects the
-  tab that is already there. The tab strip then reads `Work`, `Work`, `Pictures`
-  and so on, each with its own history.
-- **A terminal tab.** The `Terminal` tab in the strip turns the whole body
-  below it into a real shell in the open folder: a pty, a full screen and
-  colour, so `vim`, `htop` and an agent CLI run inside the panel. `TERM` and
-  `COLORTERM` are set, so colour and cursor keys work. Each terminal tab keeps
-  its own shell while the plugin is loaded. `Ctrl+Alt+T` leaves the terminal
-  tab and `Ctrl+Q` closes the panel, even while the shell has the keys. If the
-  Kwi module is missing, the tab keeps a plain text view and still runs
-  commands.
-- **Free space in the footer.** The room left on the folder's drive, refreshed
-  with every listing.
-- **Deep name search.** `Ctrl+Shift+F` finds a name up to four folders down and
-  lists each hit with its path.
 - **The active theme.** Every colour comes from the shell's theme tokens, so a
   theme switch retints the panel.
 
 ## Screenshots
 
-The folder view, with Places on the left, the listing in the middle and the
-preview on the right:
+Columns view, with the children of the selected folder and a preview column:
 
-![Folder view](docs/screenshots/explorer.png)
+![Columns view with a preview column](docs/screenshots/columns.png)
 
-The Recent view, with the paths relative to your home folder:
+Grid view with folder tiles and a selected tile:
 
-![Recent view](docs/screenshots/recent.png)
+![Grid view](docs/screenshots/grid.png)
+
+Quick Look on `Space` over a text file:
+
+![Quick Look over README.md](docs/screenshots/quicklook.png)
+
+The terminal tab running nvim inside the panel:
 
 ![The terminal tab running nvim inside the panel](docs/screenshots/terminal.png)
 
@@ -143,111 +131,84 @@ The plugin never edits your bindings. To start in a folder, pass a path:
 omarchy-shell shell toggle wbrisenold.vantageexplorer '{"path":"/home/you/Downloads"}'
 ```
 
-To open straight on Recent:
+To open straight in a terminal tab:
 
 ```bash
-omarchy-shell shell toggle wbrisenold.vantageexplorer '{"mode":"recent"}'
+omarchy-shell shell toggle wbrisenold.vantageexplorer '{"path":"/home/you/Downloads","mode":"terminal"}'
 ```
 
-**It opens where you left it.** The folder and tabs from your last close come
+**It opens where you left it.** The tabs and view from your last close come
 back, even after a shell restart. A folder that was deleted in the meantime
 falls back to your home folder, and a path you pass on the command line still
 wins.
 
-**Move around.** Click the panel once so it takes the keyboard. Use `j`/`k` or
-the arrow keys, `Enter` to open a folder or a file, and `Backspace` to go up a
-level. Click a row to select it, double-click to open it. `Tab` moves between
-Places and the list.
+**Move around.** Click the panel once so it takes the keyboard. `j`/`k` or the
+arrow keys move, `h` goes up, `l` or `Enter` opens a folder or a file, and
+`Backspace` goes up a level. Click a row to select it, double-click to open it.
+`Tab` moves between the rail and the listing (or between the panes in dual
+view). Click a breadcrumb to jump to that folder.
 
-**Move a file with the pointer.** Press a row, drag it onto a folder row or
-onto a place, and release. The file moves there. The name chip follows the
-pointer and the folder under it highlights. An existing name is never
-overwritten: the move stops and the status line says so. A folder cannot be
-dropped into its own subfolder.
+**See it large.** `Space` opens Quick Look on the selected file; `Space` or
+`Esc` closes it.
 
-**Keep a working folder.** Select a file or folder and press `Ctrl+P`, or
-press `Ctrl+Shift+P` to pin the folder you are inside. The pin leads the Places
-column with a star. Press the same key again to unpin.
+**Tag and find.** Press `T` then `1` to `7` to give the selection a tag; the
+same chord again removes it. `/` filters the listing by name, `tag:red` shows
+one tag, `f` searches names under the folder and ranks them, and `Ctrl+G`
+searches the content with `rg`.
 
-**See what changed recently.** Click `Recent`, the first row of Places. It
-lists files and folders opened in any app, plus what changed under your home
-folder in the last week, newest first. Click a folder to walk into it, or a
-file to open it.
+**Work in a folder.** `Ctrl+Shift+N` makes a folder, `r` or `F2` renames,
+`y` `x` `p` (or the Ctrl keys) copy, cut and paste, `dd` or `Delete` moves to
+the trash, and `z` or `Ctrl+Z` undoes. `m` or a right click opens the menu.
 
-**Work in a folder.** `Ctrl+Shift+N` makes a folder, `F2` renames, `Ctrl+C`,
-`Ctrl+X` and `Ctrl+V` copy, cut and paste, `Delete` moves to the trash, and
-`Ctrl+O` opens with an app of your choice. Copy first, remove after: a failed
-move leaves the source in place.
-
-**Take the folder with you.** Click the `Terminal` tab, or press `Ctrl+Alt+T`:
-the whole body below the strip becomes a real shell in the folder on screen,
-and the keys go to it. `vim`, `htop` and an agent CLI run there, with colour
-and a full screen. `Ctrl+Alt+T` leaves the terminal tab and returns to the
-folder tab; `Ctrl+Q` closes the panel. Both keys work while the shell has the
-keys, so `Esc` and `Ctrl+C` still reach the program. `Ctrl+Shift+T` opens a
-separate terminal window in the folder instead; `Ctrl+Shift+C` copies the full
-path of the selection. The terminal icon in the header opens the terminal tab;
-the copy icon copies a path.
-
-The footer also shows how much room is left on the drive, for example
-`42G free`, so a copy from a card can be sized before it starts.
-
-**Keep a note to hand.** The note button in the header, or `Ctrl+Alt+N`, opens
-a scratchpad over the panel. Type or paste text you want to keep, select part
-of it with the mouse, and `Ctrl+Enter` or `copy all` copies the whole note. The
-text saves as you type to `~/.local/share/vantageexplorer/notes.txt`, so it is
-there after a restart. `Esc` closes it.
-
-**Find something.** `/` filters the folder by name as you type. `Ctrl+F`
-searches the content with ripgrep and shows the matches with their paths.
-`Ctrl+Shift+F` searches names in the folder and up to four folders below it,
-and each row shows the path from where you are.
-`s` cycles the sort between name, size and time, `.` shows hidden files, and
-`p` hides the preview column to give the list more room.
+**Take the folder with you.** `Ctrl+T`, or the terminal icon in the path bar,
+adds a terminal tab in the folder on screen. `Ctrl+Alt+T` closes it and returns
+to the folder tabs; `Ctrl+Q` closes the panel. Both keys work while the shell
+has the keys, so `Esc` and `Ctrl+C` still reach the program.
 
 ## Keys
 
 | Key | Action |
 | --- | --- |
-| `j` / `k`, arrows | Move the cursor |
+| `j` `k`, arrows | Move the cursor |
+| `h` / `l` | Go to the parent / open the folder or file |
 | `Enter` | Open the folder, or the file with the system handler |
 | `Backspace` | Go to the parent folder |
-| `Tab` | Move between Places and the listing |
-| `/` | Filter the folder by name |
-| `Ctrl+F` | Search the folder content with `rg` |
-| `Ctrl+Shift+F` | Search names in this folder and four levels below |
-| `Ctrl+T` / `Ctrl+W` / `Ctrl+Tab` | Open a tab / close it / next tab |
-| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy, cut, paste |
-| `Delete` | Move to the trash |
+| `Space` | Quick Look on the selection |
+| `v` / `Shift+↑` `Shift+↓` | Pick a row / extend the picked range |
+| `y` `x` `p` | Copy, cut, paste |
+| `r` or `F2` | Rename |
+| `dd` or `Delete` | Move to the trash |
+| `z` or `Ctrl+Z` | Undo the last trash, move, rename or paste |
+| `T`, then `1` to `7` | Set or clear a tag on the selection |
 | `Ctrl+Shift+N` | New folder |
-| `F2` | Rename |
-| `Ctrl+O` | Open with a chosen app |
-| `Ctrl+P` / `Ctrl+Shift+P` | Pin the selection / pin the open folder |
-| `Ctrl+Shift+T` / `Ctrl+Shift+C` | Terminal here / copy path |
-| `Ctrl+Alt+T` | Open the terminal tab; close it while the terminal has the keys |
-| `Ctrl+Q` | Close the panel from the terminal tab |
-| `Ctrl+Alt+A` | Start an agent in this folder in a terminal window |
-| `Space` / `Shift+↑` `Shift+↓` | Pick a row / extend the picked range |
-| `Ctrl+L` / `Alt+Left` `Alt+Right` | Type a path / back and forward |
-| `Ctrl+Alt+N` | Open or close the notes area |
-| `Ctrl+Enter` | In notes: copy all of the text |
-| `Ctrl+Z` | Undo the last trash, move, rename or paste |
-| Drag a row | Move the file into the folder or place under the pointer |
+| `f` or `Ctrl+F` | Search names under this folder, ranked |
+| `Ctrl+G` | Search inside the files with `rg` |
+| `/` | Filter the listing by name, or `tag:red` |
+| `:` or `Ctrl+L` | Type a path |
+| `Alt+Left` / `Alt+Right` | Back / forward through visited folders |
+| `Ctrl+1` `Ctrl+2` `Ctrl+3` `Ctrl+4` | List, columns, grid, dual pane |
+| `t` / `w` / `1` to `9` / `Ctrl+Tab` | New tab / close tab / switch tab / next tab |
+| `Ctrl+T` / `Ctrl+Shift+T` | Terminal tab here / terminal window here |
+| `Ctrl+Alt+T` / `Ctrl+Q` | Close the terminal tab / close the panel from the terminal |
+| `m` or right click | Context menu |
+| `Ctrl+B` | Show or hide the rail |
+| `Ctrl+Shift+C` | Copy the path of the selection |
 | `.` | Show hidden files |
 | `s` | Cycle the sort: name, size, time |
-| `p` | Toggle the preview column |
-| `q` / `Esc` | Close the panel |
+| `?` | Show the key sheet |
+| `q` or `Esc` | Close the panel |
 
 The mouse gives the same actions and no more.
 
 ## What it does not do
 
-- No SFTP, SMB, cloud drives or archive browsing.
-- No unmount or format; the Places list shows mounted drives only.
+- No network shares, phones, cloud drives or archive browsing.
+- No unmount or format; the Devices list shows mounted drives only.
 - No replacement for the default file manager or the desktop file dialogs.
 - One panel window on the focused screen.
 - No drag out of the panel into another app: Wayland does not let a
   layer-shell surface hand a file to another application.
+- No shelf in the bar, no plugins, no built-in editor.
 
 `Delete` uses `gio trash`; a filesystem with no trash support (for example
 `/tmp`) reports the failure in the status line.
@@ -267,16 +228,20 @@ changed entry point; saving a file reloads the rest.
 ## Working on this repo
 
 The plugin is `manifest.json`, `Explorer.qml`, `BarWidget.qml`,
-`model/Browse.js` and `model/recent.py`. Everything else is the engineering
-layer: agent instructions in [AGENTS.md](AGENTS.md), the quality gate above,
-and the [Pilot](docs/agents/pilot.md) that owns setup, spec, tickets,
-implementation and review.
+`KwiTerminal.qml`, `model/Browse.js` and `model/trash.py`. Everything else is
+the engineering layer: agent instructions in [AGENTS.md](AGENTS.md), the
+quality gate above, and the [Pilot](docs/agents/pilot.md) that owns setup,
+spec, tickets, implementation and review.
 
 Large tool output goes through Context Mode, one command, documented in
 [docs/agents/context-mode.md](docs/agents/context-mode.md) and run as
 `./bin/tpl context`.
 
 ## Credits and support
+
+The panel's design and key map follow [Flea](https://github.com/thisisgm/flea)
+by thisisgm (MIT). No Flea code is vendored: the plugin is QML written for
+`omarchy-shell`.
 
 This repository adapts engineering ideas from
 [Freebuff](https://github.com/CodebuffAI/freebuff), including its agents,

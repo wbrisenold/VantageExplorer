@@ -7,7 +7,7 @@
   "license": "MIT",
   "repository": "https://github.com/wbrisenold/VantageExplorer",
   "minOmarchyVersion": "4.0.2",
-  "description": "Vantage Explorer: a floating file explorer panel for the Omarchy desktop: browse folders and removable drives, preview files, search by name or content, and copy, move, rename or trash them. It follows the active theme.",
+  "description": "Vantage Explorer: a Flea-style file explorer panel for the Omarchy desktop: places rail, path bar, list, columns, grid and dual-pane views, Quick Look, colour tags, ranked search, Vim keys, tabs and a terminal tab. It follows the active theme.",
   "kinds": ["panel", "bar-widget"],
   "keepLoaded": true,
   "entryPoints": {

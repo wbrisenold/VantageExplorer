@@ -31,5 +31,9 @@ synonyms. Add terms only when a decision fixes their meaning.
 | Agency gate | The hard stop at the end of Grill. The Pilot records an agency result before the spec may start. |
 | Panel | A floating-window kind of Omarchy shell plugin. It is loaded when summoned. |
 | Summon | The shell IPC call that loads a shell plugin and opens it. |
-| Places | The Vantage Explorer sidebar: home, project folder, mounts, removable drives. |
+| Places | The Vantage Explorer rail's first section: home, the user folders, projects and the trash. |
+| Rail | The sidebar of the panel: Places and Devices. |
+| View | One of the four panel layouts: list, columns, grid, dual pane. |
+| Quick Look | The large preview of the selected file, opened with `Space`. |
+| Tag | One of seven theme-coloured marks on a file path, set with `T` then `1` to `7`. |
 | Trash | The XDG trash, reached through `gio trash`. A delete is never an unlink. |
